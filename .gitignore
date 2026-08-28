@@ -1,2 +1,6 @@
-build/*
+build*/
 *.pyc
+.DS_Store
+*.md
+/_*
+/default.log

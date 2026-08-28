@@ -222,7 +222,8 @@ void PatternState::CopyState(const PatternState& other)
     BenzeneAssert(m_brd.Const() == other.m_brd.Const());
     m_update_radius = other.m_update_radius;
     memcpy(m_slice_godel, other.m_slice_godel, sizeof(m_slice_godel));
-    memcpy(m_ring_godel, other.m_ring_godel, sizeof(m_ring_godel));
+    for (int i = 0; i < BITSETSIZE; ++i)
+        m_ring_godel[i] = other.m_ring_godel[i];
 }
 
 //----------------------------------------------------------------------------

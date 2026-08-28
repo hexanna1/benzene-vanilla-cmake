@@ -1,22 +1,63 @@
-cmake_minimum_required(VERSION 3.5)
-project(benzene-cmake)
+cmake_minimum_required(VERSION 3.16)
+project(benzene-cmake LANGUAGES CXX)
 
-find_package(Boost COMPONENTS thread system filesystem program_options date_time)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
+find_package(Boost 1.70 REQUIRED CONFIG COMPONENTS
+    thread
+    system
+    filesystem
+    program_options
+    date_time
+)
+
+find_path(BERKELEY_DB_INCLUDE_DIR
+    NAMES db.h
+    HINTS
+        /opt/homebrew/opt/berkeley-db/include
+        /usr/local/opt/berkeley-db/include
+)
+find_library(BERKELEY_DB_LIBRARY
+    NAMES db
+    HINTS
+        /opt/homebrew/opt/berkeley-db/lib
+        /usr/local/opt/berkeley-db/lib
+)
+if(NOT BERKELEY_DB_INCLUDE_DIR OR NOT BERKELEY_DB_LIBRARY)
+    message(FATAL_ERROR
+        "Berkeley DB was not found. Install its development files or set "
+        "BERKELEY_DB_INCLUDE_DIR and BERKELEY_DB_LIBRARY."
+    )
+endif()
+
+add_library(BerkeleyDB::BerkeleyDB UNKNOWN IMPORTED)
+set_target_properties(BerkeleyDB::BerkeleyDB PROPERTIES
+    IMPORTED_LOCATION "${BERKELEY_DB_LIBRARY}"
+    INTERFACE_INCLUDE_DIRECTORIES "${BERKELEY_DB_INCLUDE_DIR}"
+)
 
 set(CMAKE_CXX_STANDARD 11)
-set(pkgdatadir ${CMAKE_CURRENT_SOURCE_DIR}/share)
-set(top_srcdir ${CMAKE_CURRENT_SOURCE_DIR})
-add_definitions(-DABS_TOP_SRCDIR="${top_srcdir}"
-        -DDATADIR="${pkgdatadir}"
-        -DNDEBUG
-        )
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(CMAKE_CXX_FLAGS "-std=c++11 -O3 -Wconversion -Wextra")
-if (${APPLE}) 
-    message("using -stdlib=libc++")
-    set(CMAKE_CXX_FLAGS "-std=c++11 -stdlib=libc++ -O3 -Wconversion -Wextra")
-    set(CMAKE_EXE_LINKER_FLAGS "-stdlib=libc++")
+set(MOHEX_MAX_BOARD_SIZE 19 CACHE STRING "Maximum supported board size (13, 14, or 19)")
+set_property(CACHE MOHEX_MAX_BOARD_SIZE PROPERTY STRINGS 13 14 19)
+if(MOHEX_MAX_BOARD_SIZE STREQUAL "19")
+    add_compile_definitions(SUPPORT_19x19)
+elseif(MOHEX_MAX_BOARD_SIZE STREQUAL "14")
+    add_compile_definitions(SUPPORT_14x14)
+elseif(NOT MOHEX_MAX_BOARD_SIZE STREQUAL "13")
+    message(FATAL_ERROR "MOHEX_MAX_BOARD_SIZE must be 13, 14, or 19")
 endif()
+
+set(pkgdatadir "${CMAKE_CURRENT_SOURCE_DIR}/share")
+set(top_srcdir "${CMAKE_CURRENT_SOURCE_DIR}")
+add_compile_definitions(
+    ABS_TOP_SRCDIR="${top_srcdir}"
+    DATADIR="${pkgdatadir}"
+)
 
 add_subdirectory(src)
 
@@ -258,4 +299,3 @@ set(SOURCE_FILES
         src/config.h
         tools/mergesgf/MergeSgfMain.cpp
 		)
-

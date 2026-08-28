@@ -8,4 +8,4 @@ target_link_libraries(util
         hex
         fuego_smartgame
         fuego_gtpengine
-        db)
+        BerkeleyDB::BerkeleyDB)

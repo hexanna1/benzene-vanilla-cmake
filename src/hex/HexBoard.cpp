@@ -79,6 +79,7 @@ HexPoint HexBoard::ComputeInferiorCells(HexColor color_to_move,
 	IceUtil::Update(m_inf, inf);
 	return reverser;
     }
+    return INVALID_POINT;
 }
 
 void HexBoard::BuildVCs()

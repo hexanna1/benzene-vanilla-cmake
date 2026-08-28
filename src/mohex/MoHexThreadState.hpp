@@ -31,10 +31,10 @@ struct MoHexSharedData
 {
     struct VCMPair
     {
-        uint8_t move;
-        std::vector<uint8_t> responses;
+        HexPoint move;
+        std::vector<HexPoint> responses;
         VCMPair() {};
-        VCMPair(uint8_t m) : move(m) {};
+        VCMPair(HexPoint m) : move(m) {};
     };
 
     struct StateData

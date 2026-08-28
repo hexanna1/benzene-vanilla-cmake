@@ -20,6 +20,7 @@ VCBuilderParam::VCBuilderParam()
     : and_over_edge(false),
       use_patterns(true),
       use_non_edge_patterns(true),
+      disabled_pattern(),
       incremental_builds(true),
       limit_fulls(true),
       limit_or(true)
@@ -486,6 +487,8 @@ void VCS::AddPatternVCs()
     for (std::size_t i=0; i<patterns.size(); ++i)
     {
         const VCPattern& pat = patterns[i];
+        if (pat.Name() == m_param->disabled_pattern)
+            continue;
         if (!m_param->use_non_edge_patterns
             && !HexPointUtil::isEdge(pat.Endpoint(0))
             && !HexPointUtil::isEdge(pat.Endpoint(1)))

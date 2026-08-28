@@ -5,6 +5,8 @@
 #ifndef VC_PATTERN_HPP
 #define VC_PATTERN_HPP
 
+#include <string>
+
 #include "Hex.hpp"
 #include "StoneBoard.hpp"
 
@@ -22,8 +24,8 @@ typedef std::vector<VCPattern> VCPatternSet;
 class VCPattern
 {        
 public: 
-    VCPattern(HexPoint end1, HexPoint end2, const bitset_t& must_have, 
-              const bitset_t& not_oppt);
+    VCPattern(const std::string& name, HexPoint end1, HexPoint end2,
+              const bitset_t& must_have, const bitset_t& not_oppt);
 
     ~VCPattern();
 
@@ -43,6 +45,9 @@ public:
     /** Returns the endpoints, i must be in [0, 1]. */
     HexPoint Endpoint(int i) const;
 
+    /** Returns the source pattern name. */
+    const std::string& Name() const;
+
     /** Returns true if this pattern matches the given board. */
     bool Matches(HexColor color, const StoneBoard& brd) const;
 
@@ -60,6 +65,8 @@ private:
 
     /** Endpoints connected by this VC. */
     HexPoint m_end1, m_end2;
+
+    std::string m_name;
 
     //------------------------------------------------------------------------
 
@@ -90,6 +97,11 @@ inline HexPoint VCPattern::Endpoint(int i) const
 {
     BenzeneAssert(0 <= i && i <= 1);
     return (i == 0) ? m_end1 : m_end2;
+}
+
+inline const std::string& VCPattern::Name() const
+{
+    return m_name;
 }
 
 //----------------------------------------------------------------------------

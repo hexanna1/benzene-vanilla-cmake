@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "to_play": "blue",
+  "templates": [
+    {"id": "I", "width": 1, "height": 1, "carrier_polygon": ["a1"], "excluded": [], "red": ["a1"]},
+    {"id": "II", "width": 2, "height": 2, "carrier_polygon": ["a1", "b1", "b2", "a2"], "excluded": ["a1"], "red": ["b1"]},
+    {"id": "III1a", "width": 4, "height": 3, "carrier_polygon": ["c1", "a3", "d3", "d1"], "excluded": [], "red": ["c1"]},
+    {"id": "III1b", "width": 5, "height": 3, "carrier_polygon": ["c1", "a3", "e3", "e1"], "excluded": ["c3"], "red": ["d1"]},
+    {"id": "IV1a", "width": 7, "height": 4, "carrier_polygon": ["e1", "c2", "a4", "g4", "g2", "f1"], "excluded": [], "red": ["e1"]},
+    {"id": "IV1b", "width": 8, "height": 4, "carrier_polygon": ["e1", "c2", "a4", "h4", "h2", "g1"], "excluded": ["e3"], "red": ["f1"]},
+    {"id": "IV1c", "aliases": ["dk4-14"], "width": 11, "height": 5, "carrier_polygon": ["g1", "c3", "a5", "k5", "k3", "i1"], "excluded": ["c5"], "red": ["f2"]},
+    {"id": "IV1d", "aliases": ["dk4-16"], "width": 11, "height": 5, "carrier_polygon": ["g1", "c5", "k5", "k3", "i1"], "excluded": [], "red": ["f2"]},
+    {"id": "IV1e", "width": 14, "height": 5, "carrier_polygon": ["g1", "e2", "c3", "a5", "n5", "n3", "m2", "l1"], "excluded": ["f5"], "red": ["f2"]},
+    {"id": "IV1f", "width": 15, "height": 5, "carrier_polygon": ["g1", "e2", "c3", "a5", "o5", "o3", "n2", "m1"], "excluded": ["g5"], "red": ["f2"]},
+    {"id": "V1a", "aliases": ["dk5-1"], "width": 10, "height": 5, "carrier_polygon": ["f1", "c3", "a5", "j5", "j3", "h1"], "excluded": [], "red": ["g1"]},
+    {"id": "V1b", "width": 14, "height": 6, "carrier_polygon": ["f1", "a6", "n6", "n4", "l2", "h1"], "excluded": [], "red": ["e2"]},
+    {"id": "V1c", "width": 16, "height": 6, "carrier_polygon": ["f2", "c4", "a6", "p6", "p4", "n2", "j1", "h1"], "excluded": [], "red": ["f2"]},
+    {"id": "V1d", "width": 13, "height": 5, "carrier_polygon": ["a5", "m5", "m3", "k1", "g1", "c3"], "excluded": [], "red": ["g1"]},
+    {"id": "V1e", "width": 17, "height": 5, "carrier_polygon": ["g1", "o1", "p2", "q3", "q5", "a5", "b4", "c3", "e2"], "excluded": ["j3"], "red": ["k1"]},
+    {"id": "V1f", "width": 17, "height": 5, "carrier_polygon": ["g1", "o1", "p2", "q3", "q5", "a5", "b4", "c3", "e2"], "excluded": ["i5"], "red": ["k1"]},
+    {"id": "V1g", "width": 16, "height": 6, "carrier_polygon": ["h1", "e3", "c4", "a6", "p6", "p4", "n2", "j1"], "excluded": ["c6"], "red": ["g2"]},
+    {"id": "V1h", "width": 17, "height": 6, "carrier_polygon": ["i1", "g2", "e3", "c4", "a6", "q6", "q4", "p3", "o2", "k1"], "excluded": ["i6"], "red": ["h2"]},
+    {"id": "V1i", "width": 18, "height": 6, "carrier_polygon": ["i1", "g2", "e3", "c4", "a6", "r6", "r4", "q3", "p2", "l1"], "excluded": ["j6"], "red": ["h2"]},
+    {"id": "V2m", "width": 10, "height": 5, "carrier_polygon": ["d1", "c2", "a5", "j5", "j3", "h1"], "excluded": [], "red": ["d1", "c2"]},
+    {"id": "VI1a", "aliases": ["lg6-8"], "width": 14, "height": 7, "carrier_polygon": ["a7", "n7", "n5", "k2", "i2", "c5"], "excluded": [], "red": ["j2"]},
+    {"id": "VI1b", "width": 19, "height": 6, "carrier_polygon": ["a6", "s6", "s4", "q2", "m1", "i1", "c4"], "excluded": [], "red": ["i1"]},
+    {"id": "VI1c", "width": 15, "height": 6, "carrier_polygon": ["a6", "o6", "o4", "m2", "k1", "h1", "e3", "c4"], "excluded": [], "red": ["i1"]},
+    {"id": "VII1a", "width": 17, "height": 7, "carrier_polygon": ["a7", "q7", "q5", "p3", "n1", "j1", "f3", "c5"], "excluded": [], "red": ["l1"]},
+    {"id": "VII1b", "width": 19, "height": 7, "carrier_polygon": ["a7", "s7", "s5", "p2", "n1", "l1", "i2", "c5"], "excluded": [], "red": ["m1"]},
+    {"id": "VII1c", "width": 21, "height": 7, "carrier_polygon": ["a7", "u7", "u5", "s3", "q3", "o1", "m1", "i3", "g3", "c5"], "excluded": [], "red": ["n1"]}
+  ]
+}

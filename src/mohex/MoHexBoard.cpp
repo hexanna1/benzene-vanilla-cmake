@@ -57,7 +57,7 @@ void MoHexBoard::SetPosition(const StoneBoard& pos)
 
 HexPoint MoHexBoard::Parent(HexPoint c) const
 {
-    uint8_t p = m_cell[c].parent;
+    uint16_t p = m_cell[c].parent;
     if (p != c) 
     {
         do {
@@ -87,7 +87,6 @@ void MoHexBoard::PlayMove(HexPoint cell, HexColor toPlay)
     m_numMoves++;
     SetColor(cell, toPlay);
 
-    m_lastMove = cell;
     m_emptyNbs = 0;
     m_oppNbs = 0;
 

@@ -15,4 +15,4 @@ target_link_libraries(commonengine
         fuego_smartgame
         fuego_gtpengine
         solver
-        db)
+        BerkeleyDB::BerkeleyDB)

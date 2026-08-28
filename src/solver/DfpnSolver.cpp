@@ -15,6 +15,7 @@
 #include "PatternState.hpp"
 #include "ProofUtil.hpp"
 #include "Resistance.hpp"
+#include "VCPattern.hpp"
 
 #include <boost/filesystem/path.hpp>
 #include <boost/scoped_array.hpp>
@@ -31,7 +32,13 @@ using std::ceil;
 /** Current version of the dfpn database.
     Update this if DfpnData changes to prevent old out-of-date
     databases from being loaded. */
-const std::string DfpnDB::DFPN_DB_VERSION("BENZENE_DFPN_DB_VER_0003");
+#if defined(SUPPORT_19x19)
+const std::string DfpnDB::DFPN_DB_VERSION("BENZENE_DFPN_DB_VER_0004_19");
+#elif defined(SUPPORT_14x14)
+const std::string DfpnDB::DFPN_DB_VERSION("BENZENE_DFPN_DB_VER_0004_14");
+#else
+const std::string DfpnDB::DFPN_DB_VERSION("BENZENE_DFPN_DB_VER_0004_13");
+#endif
 
 //----------------------------------------------------------------------------
 
@@ -93,7 +100,8 @@ void VirtualBoundsTT::Lookup(size_t depth, SgHashCode hash,
 }
 
 void VirtualBoundsTT::Remove(int id, size_t depth, SgHashCode hash,
-                             const DfpnBounds& bounds, bool solved, bool *path_solved)
+                             const DfpnBounds& bounds, bool solved,
+                             DfpnThreadFlag* path_solved)
 {
     std::vector<Entry>& level = data[depth];
     for (size_t i = 0; i < level.size(); ++i)
@@ -112,7 +120,7 @@ void VirtualBoundsTT::Remove(int id, size_t depth, SgHashCode hash,
                 {
                     for (int tid = 0; tid < DFPN_MAX_THREADS; tid++)
                         if (level[i].workers[tid])
-                            path_solved[tid] = true;
+                            path_solved[tid].value.store(true);
                 }
             }
             return;
@@ -496,20 +504,32 @@ DfpnSolver::~DfpnSolver()
 void DfpnSolver::PrintStatistics(HexColor winner,
                                  const PointSequence& pv) const
 {
+    size_t numMIDcalls = 0;
+    size_t numVCbuilds = 0;
+    size_t numTerminal = 0;
+    size_t totalWastedWork = 0;
+    for (int i = 0; i < m_threads; ++i)
+    {
+        numMIDcalls += m_threadStatistics[i].midCalls.load(
+            std::memory_order_relaxed);
+        numVCbuilds += m_threadStatistics[i].vcBuilds;
+        numTerminal += m_threadStatistics[i].terminal;
+        totalWastedWork += m_threadStatistics[i].wastedWork;
+    }
     std::ostringstream os;
     os << '\n'
-       << SgWriteLabel("MID calls") << m_numMIDcalls << '\n'
-       << SgWriteLabel("VC builds") << m_numVCbuilds << '\n'
-       << SgWriteLabel("Terminal") << m_numTerminal << '\n'
-       << SgWriteLabel("Work") << m_numMIDcalls + m_numTerminal << '\n'
-       << SgWriteLabel("Wasted Work") << m_totalWastedWork
-       << " (" << (double(m_totalWastedWork) * 100.0 
-                   / double(m_numMIDcalls + m_numTerminal)) << "%)\n"
+       << SgWriteLabel("MID calls") << numMIDcalls << '\n'
+       << SgWriteLabel("VC builds") << numVCbuilds << '\n'
+       << SgWriteLabel("Terminal") << numTerminal << '\n'
+       << SgWriteLabel("Work") << numMIDcalls + numTerminal << '\n'
+       << SgWriteLabel("Wasted Work") << totalWastedWork
+       << " (" << (double(totalWastedWork) * 100.0
+                   / double(numMIDcalls + numTerminal)) << "%)\n"
        << SgWriteLabel("Elapsed Time") << m_timer.GetTime() << '\n'
        << SgWriteLabel("MIDs/sec") 
-       << double(m_numMIDcalls) / m_timer.GetTime() << '\n'
+       << double(numMIDcalls) / m_timer.GetTime() << '\n'
        << SgWriteLabel("VCs/sec")
-       << double(m_numVCbuilds) / m_timer.GetTime() << '\n';
+       << double(numVCbuilds) / m_timer.GetTime() << '\n';
     os << '\n' << SgWriteLabel("Consider Size");
     m_considerSetSize.Write(os);
     os << '\n' << SgWriteLabel("Move Index");
@@ -555,10 +575,10 @@ class RunDfpnThread
     int id;
     const DfpnBounds& maxBounds;
     const HexState& state;
-    HexBoard& board;
+    HexBoard* board;
 public:
     RunDfpnThread(DfpnSolver& solver, int id, const DfpnBounds& maxBounds,
-                  const HexState& state, HexBoard& board)
+                  const HexState& state, HexBoard* board)
         : solver(solver), id(id), maxBounds(maxBounds), state(state), board(board)
     { }
 
@@ -572,12 +592,16 @@ HexColor DfpnSolver::StartSearch(const HexState& state, HexBoard& board,
                                  DfpnStates& positions, PointSequence& pv,
                                  const DfpnBounds& maxBounds)
 {
-    m_aborted = false;
+    m_aborted.store(false);
     m_positions = &positions;
-    m_numTerminal = 0;
-    m_numMIDcalls = 0;
-    m_numVCbuilds = 0;
-    m_totalWastedWork = 0;
+    for (int i = 0; i < m_threads; ++i)
+    {
+        m_threadStatistics[i].terminal = 0;
+        m_threadStatistics[i].midCalls.store(0, std::memory_order_relaxed);
+        m_threadStatistics[i].vcBuilds = 0;
+        m_threadStatistics[i].wastedWork = 0;
+        m_thread_path_solved[i].value.store(false);
+    }
     m_moveOrderingPercent.Clear();
     m_moveOrderingIndex.Clear();
     m_considerSetSize.Clear();
@@ -607,11 +631,18 @@ HexColor DfpnSolver::StartSearch(const HexState& state, HexBoard& board,
         m_guiFx.ClearChildren();
         m_guiFx.SetFirstPlayer(state.ToPlay());
     }
+    // Pattern construction uses a process-wide cache. Initialize both colors
+    // before worker threads can request the same board-size entry.
+    VCPattern::GetPatterns(board.Width(), board.Height(), BLACK);
+    VCPattern::GetPatterns(board.Width(), board.Height(), WHITE);
     boost::scoped_array<boost::thread> threads(new boost::thread[m_threads]);
+    std::vector<HexBoard*> workBoards(m_threads);
+    for (int i = 0; i < m_threads; ++i)
+        workBoards[i] = new HexBoard(board);
     TryDoBackups(true); // only adjust start time for next backup
     for (int i = 0; i < m_threads; i++)
     {
-        RunDfpnThread run(*this, i, maxBounds, state, board);
+        RunDfpnThread run(*this, i, maxBounds, state, workBoards[i]);
         threads[i] = boost::thread(run);
     }
     for (int i = 0; i < m_threads; i++)
@@ -631,7 +662,7 @@ HexColor DfpnSolver::StartSearch(const HexState& state, HexBoard& board,
             ? state.ToPlay() : !state.ToPlay();
     PrintStatistics(winner, pv);
 
-    if (m_aborted)
+    if (m_aborted.load())
         LogInfo() << "Search aborted.\n";
     return winner;
 }
@@ -639,11 +670,11 @@ HexColor DfpnSolver::StartSearch(const HexState& state, HexBoard& board,
 bool DfpnSolver::CheckAbort()
 {
     boost::lock_guard<boost::mutex> lock(m_abort_mutex);
-    if (!m_aborted)
+    if (!m_aborted.load())
     {
         if (SgUserAbort()) 
         {
-            m_aborted = true;
+            m_aborted.store(true);
             LogInfo() << "DfpnSolver::CheckAbort(): Abort flag!\n";
             m_nothingToSearch_cond.notify_all();
         }
@@ -654,18 +685,22 @@ bool DfpnSolver::CheckAbort()
                 double elapsed = m_timer.GetTime();
                 if (elapsed > m_timelimit)
                 {
-                    m_aborted = true;
+                    m_aborted.store(true);
                     LogInfo() << "DfpnSolver::CheckAbort(): Timelimit!\n";
                     m_nothingToSearch_cond.notify_all();
                 }
                 else
                 {
-                    if (m_numMIDcalls < 100)
+                    size_t numMIDcalls = 0;
+                    for (int i = 0; i < m_threads; ++i)
+                        numMIDcalls += m_threadStatistics[i].midCalls.load(
+                            std::memory_order_relaxed);
+                    if (numMIDcalls < 100)
                         m_checkTimerAbortCalls = 10;
                     else
                     {
                         size_t midsPerSec = static_cast<size_t>
-                            (double(m_numMIDcalls) / elapsed);
+                            (double(numMIDcalls) / elapsed);
                         m_checkTimerAbortCalls = midsPerSec / 2;
                     }
                 }
@@ -674,7 +709,7 @@ bool DfpnSolver::CheckAbort()
                 --m_checkTimerAbortCalls;
         }
     }
-    return m_aborted;
+    return m_aborted.load();
 }
 
 void DfpnSolver::StoreVBounds(int id, size_t depth, TopMidData* d)
@@ -697,6 +732,10 @@ size_t DfpnSolver::TopMid(const DfpnBounds& maxBounds,
 {
     BenzeneAssert(!midCalled);
     size_t depth = m_history->Depth();
+    if (data.IsValid())
+    {
+        ApplyMoveOrder(data);
+    }
     if (!maxBounds.GreaterThan(vBounds))
         return 0;
 
@@ -715,7 +754,7 @@ size_t DfpnSolver::TopMid(const DfpnBounds& maxBounds,
             DfpnBounds::SetToWinning(vBounds);
         else
             DfpnBounds::SetToLosing(vBounds);
-        m_thread_path_solved[*m_thread_id] = false;
+        m_thread_path_solved[*m_thread_id].value.store(false);
         StoreVBounds(*m_thread_id, depth, &d);
         m_topmid_mutex.unlock();
 	{
@@ -875,10 +914,10 @@ size_t DfpnSolver::TopMid(const DfpnBounds& maxBounds,
 }
 
 void DfpnSolver::RunThread(int id, const DfpnBounds& maxBounds,
-                           const HexState& state, HexBoard& board)
+                           const HexState& state, HexBoard* board)
 {
     m_state.reset(new HexState(state));
-    m_workBoard.reset(new HexBoard(board));
+    m_workBoard.reset(board);
     m_history.reset(new DfpnHistory());
     m_thread_id.reset(new int(id));
 
@@ -897,7 +936,7 @@ void DfpnSolver::RunThread(int id, const DfpnBounds& maxBounds,
         m_vtt.Lookup(0, m_state->Hash(), vBounds);
         bool midCalled = false;
         TopMid(maxBounds, data, vBounds, nullptr, midCalled);
-	if (m_aborted || !maxBounds.GreaterThan(data.m_bounds))
+	if (m_aborted.load() || !maxBounds.GreaterThan(data.m_bounds))
 	    break;
         if (!midCalled)
         {
@@ -935,13 +974,13 @@ size_t DfpnSolver::CreateData(DfpnData& data, const DfpnData& parentData)
 					      m_history->LastMove(),
 					      false,
 					      parentData.IsValid());
-    ++m_numVCbuilds;
+    ++m_threadStatistics[*m_thread_id].vcBuilds;
 
     data.Validate();
 
     if (EndgameUtil::IsDeterminedState(*m_workBoard, colorToMove))
     {
-        ++m_numTerminal;
+        ++m_threadStatistics[*m_thread_id].terminal;
         if (EndgameUtil::IsWonGame(*m_workBoard, colorToMove))
 	    DfpnBounds::SetToWinning(data.m_bounds);
         else
@@ -967,13 +1006,15 @@ size_t DfpnSolver::CreateData(DfpnData& data, const DfpnData& parentData)
     bitset_t childrenBitset =
         EndgameUtil::MovesToConsider(*m_workBoard, colorToMove);
 
-    m_considerSetSize.Add(float(childrenBitset.count()));
+    if (m_threads == 1)
+        m_considerSetSize.Add(float(childrenBitset.count()));
     
     Resistance resist;
     resist.Evaluate(*m_workBoard);
     data.m_evaluationScore = (colorToMove == BLACK)
         ? resist.Score() : -resist.Score();
-    m_allEvaluation.Add(data.m_evaluationScore);
+    if (m_threads == 1)
+        m_allEvaluation.Add(data.m_evaluationScore);
     
     std::vector<std::pair<HexEval, HexPoint> > mvsc;
     for (BitsetIterator it(childrenBitset); it; ++it)
@@ -987,6 +1028,7 @@ size_t DfpnSolver::CreateData(DfpnData& data, const DfpnData& parentData)
         sortedChildren.push_back(mvsc[i].second);
     data.m_bestMove = sortedChildren[0];
     data.m_children.SetChildren(sortedChildren);
+    ApplyMoveOrder(data);
 
     // If the reverser is not in the consider set, then in practice
     // it is better not to keep it, as it usually means that there
@@ -1001,15 +1043,51 @@ size_t DfpnSolver::CreateData(DfpnData& data, const DfpnData& parentData)
     return 1;
 }
 
+void DfpnSolver::ApplyMoveOrder(DfpnData& data)
+{
+    std::map<SgHashCode, PointSequence>::const_iterator found =
+        m_moveOrder.find(m_state->Hash());
+    if (found == m_moveOrder.end() || data.m_children.Size() == 0)
+        return;
+    std::vector<HexPoint> ordered;
+    bitset_t added;
+    for (PointSequence::const_iterator it = found->second.begin();
+         it != found->second.end(); ++it)
+        if (data.m_children.Exists(*it) && !added.test(*it))
+        {
+            ordered.push_back(*it);
+            added.set(*it);
+        }
+    for (std::size_t i = 0; i < data.m_children.Size(); ++i)
+    {
+        HexPoint move = data.m_children.FirstMove(i);
+        if (!added.test(move))
+            ordered.push_back(move);
+    }
+    bool changed = ordered.size() != data.m_children.Size();
+    for (std::size_t i = 0; !changed && i < ordered.size(); ++i)
+        changed = ordered[i] != data.m_children.FirstMove(i);
+    if (changed)
+    {
+        data.m_children.SetChildren(ordered);
+        data.m_bestMove = ordered[0];
+    }
+}
+
 void DfpnSolver::UpdateStatsOnWin(const DfpnChildren& children,
 				  const std::vector<DfpnData>& childrenData,
                                   size_t bestIndex, size_t work)
 {
     if (!children.GetBounds(bestIndex,childrenData).IsLosing())
         return;
-    m_moveOrderingIndex.Add(float(bestIndex));
-    m_moveOrderingPercent.Add(float(bestIndex) / (float)childrenData.size());
-    m_totalWastedWork += work - childrenData[bestIndex].m_work;
+    if (m_threads == 1)
+    {
+        m_moveOrderingIndex.Add(float(bestIndex));
+        m_moveOrderingPercent.Add(float(bestIndex)
+                                  / (float)childrenData.size());
+    }
+    m_threadStatistics[*m_thread_id].wastedWork +=
+        work - childrenData[bestIndex].m_work;
 }
 
 void DfpnSolver::UpdateSolvedBestMove(const DfpnBounds& bounds,
@@ -1020,10 +1098,12 @@ void DfpnSolver::UpdateSolvedBestMove(const DfpnBounds& bounds,
         return;
     // Find the most delaying move for losing states, and the smallest
     // winning move for winning states.
-    m_allSolvedEvaluation.Add(data.m_evaluationScore);
+    if (m_threads == 1)
+        m_allSolvedEvaluation.Add(data.m_evaluationScore);
     if (bounds.IsLosing())
     {
-        m_losingEvaluation.Add(data.m_evaluationScore);
+        if (m_threads == 1)
+            m_losingEvaluation.Add(data.m_evaluationScore);
         std::size_t maxWork = 0;
         for (std::size_t i = 0; i < data.m_children.Size(); ++i)
         {
@@ -1036,7 +1116,8 @@ void DfpnSolver::UpdateSolvedBestMove(const DfpnBounds& bounds,
     }
     else
     {
-        m_winningEvaluation.Add(data.m_evaluationScore);
+        if (m_threads == 1)
+            m_winningEvaluation.Add(data.m_evaluationScore);
         std::size_t minWork = DfpnBounds::INFTY;
         for (std::size_t i = 0; i < data.m_children.Size(); ++i)
         {
@@ -1091,7 +1172,8 @@ size_t DfpnSolver::MID(const DfpnBounds& maxBounds,
         return work;
     }
 
-    ++m_numMIDcalls;
+    m_threadStatistics[*m_thread_id].midCalls.fetch_add(
+        1, std::memory_order_relaxed);
 
     std::vector<DfpnData> childrenData(data.m_children.Size());
     LookupChildrenTT(childrenData, data.m_children);
@@ -1188,7 +1270,8 @@ size_t DfpnSolver::MID(const DfpnBounds& maxBounds,
         UpdateStatsOnWin(data.m_children, childrenData,
 			 bestIndex, data.m_work + work);
 	
-    } while (!m_thread_path_solved[*m_thread_id] && !CheckAbort());
+    } while (!m_thread_path_solved[*m_thread_id].value.load()
+             && !CheckAbort());
 
     if (m_useGuiFx && depth == 0)
         m_guiFx.WriteForced();
@@ -1291,7 +1374,7 @@ void DfpnSolver::SelectChild(size_t& bestIndex, DfpnBounds& childMaxBounds,
     if (currentBounds.delta < childBounds.phi)
       throw 42;
     BenzeneAssert(childMaxBounds.GreaterThan(childBounds));
-    if (delta2 != DfpnBounds::INFTY)
+    if (delta2 != DfpnBounds::INFTY && m_threads == 1)
         m_deltaIncrease.Add(float(childMaxBounds.delta-childBounds.delta));
 }
 

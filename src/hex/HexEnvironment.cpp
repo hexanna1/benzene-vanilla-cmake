@@ -142,6 +142,8 @@ void HexEnvironmentCommands::ParamVC(HtpCommand& cmd)
             << param.use_patterns << '\n'
             << "[bool] use_non_edge_patterns "
             << param.use_non_edge_patterns << '\n'
+            << "[string] disabled_pattern "
+            << param.disabled_pattern << '\n'
             << "[bool] incremental_builds "
             << param.incremental_builds << '\n'
             << "[bool] limit_fulls "
@@ -158,6 +160,8 @@ void HexEnvironmentCommands::ParamVC(HtpCommand& cmd)
             param.use_patterns = cmd.Arg<bool>(1);
         else if (name == "use_non_edge_patterns")
             param.use_non_edge_patterns = cmd.Arg<bool>(1);
+        else if (name == "disabled_pattern")
+            param.disabled_pattern = cmd.Arg(1);
         else if (name == "incremental_builds")
             param.incremental_builds = cmd.Arg<bool>(1);
         else if (name == "limit_fulls")

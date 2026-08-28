@@ -40,6 +40,7 @@ void DfpnCommands::Register(GtpEngine& e)
     Register(e, "dfpn-get-pv", &DfpnCommands::CmdGetPV);
     Register(e, "dfpn-solve-state", &DfpnCommands::CmdSolveState);
     Register(e, "dfpn-solver-find-winning", &DfpnCommands::CmdFindWinning);
+    Register(e, "dfpn-set-order", &DfpnCommands::CmdMoveOrder);
     Register(e, "dfpn-claims", &DfpnCommands::CmdClaims);
     Register(e, "dfpn-open-db", &DfpnCommands::CmdOpenDB);
     Register(e, "dfpn-close-db", &DfpnCommands::CmdCloseDB);
@@ -50,6 +51,40 @@ void DfpnCommands::Register(GtpEngine& e)
     Register(e, "dfpn-restore-tt", &DfpnCommands::CmdRestoreTT);
     Register(e, "dfpn-db-stat", &DfpnCommands::CmdDBStat);
     Register(e, "dfpn-evaluation-info", &DfpnCommands::CmdEvaluationInfo);
+}
+
+/** Sets a move order for the state reached along a path from this board. */
+void DfpnCommands::CmdMoveOrder(HtpCommand& cmd)
+{
+    if (cmd.NuArg() < 2)
+        throw HtpFailure("expected COLOR PATH_LENGTH [PATH...] [ORDER...]");
+    HexColor colorToMove = HtpUtil::ColorArg(cmd, 0);
+    std::size_t pathLength = cmd.ArgMin<std::size_t>(1, 0);
+    if (cmd.NuArg() < pathLength + 2)
+        throw HtpFailure("path length exceeds supplied moves");
+    HexState state(m_game.Board(), colorToMove);
+    for (std::size_t i = 0; i < pathLength; ++i)
+    {
+        HexPoint move = HtpUtil::MoveArg(cmd, i + 2);
+        if (!state.Position().Const().IsCell(move)
+            || !state.Position().IsEmpty(move))
+            throw HtpFailure() << "illegal path move: " << cmd.Arg(i + 2);
+        state.PlayMove(move);
+    }
+    PointSequence order;
+    bitset_t seen;
+    for (std::size_t i = pathLength + 2; i < cmd.NuArg(); ++i)
+    {
+        HexPoint move = HtpUtil::MoveArg(cmd, i);
+        if (!state.Position().Const().IsCell(move)
+            || !state.Position().IsEmpty(move))
+            throw HtpFailure() << "illegal ordered move: " << cmd.Arg(i);
+        if (seen.test(move))
+            throw HtpFailure() << "duplicate move: " << cmd.Arg(i);
+        seen.set(move);
+        order.push_back(move);
+    }
+    m_solver.SetMoveOrder(state, order);
 }
 
 void DfpnCommands::Register(GtpEngine& engine, const std::string& command,

@@ -3,7 +3,7 @@
 //----------------------------------------------------------------------------
 
 #ifndef MOHEXENGINE_HPP
-#define MOHEXEENGINE_HPP
+#define MOHEXENGINE_HPP
 
 #include "Hex.hpp"
 #include "CommonHtpEngine.hpp"

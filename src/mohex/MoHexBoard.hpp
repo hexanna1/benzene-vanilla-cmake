@@ -55,11 +55,11 @@ private:
     struct Cell
     {
         uint8_t color;
-        mutable uint8_t parent;
+        mutable uint16_t parent;
 
         BOOST_STATIC_ASSERT(NORTH < SOUTH);
         BOOST_STATIC_ASSERT(EAST < WEST);
-        BOOST_STATIC_ASSERT(BITSETSIZE <= 256);
+        BOOST_STATIC_ASSERT(BITSETSIZE <= 65536);
     };
 
     const ConstBoard* m_const;
@@ -67,9 +67,7 @@ private:
 
     uint64_t m_keys[BITSETSIZE][2];
 
-    uint8_t m_numMoves;
-
-    uint8_t m_lastMove;
+    uint16_t m_numMoves;
     uint8_t m_emptyNbs;
     uint8_t m_oppNbs;
 

@@ -5,6 +5,8 @@
 #ifndef VCS_HPP
 #define VCS_HPP
 
+#include <string>
+
 #include "SgSystem.h"
 #include "SgStatistics.h"
 #include "Groups.hpp"
@@ -31,6 +33,9 @@ struct VCBuilderParam
      *        cells. These can cause an explosion in the number of
      *        connections. */
     bool use_non_edge_patterns;
+
+    /** A named theorem to omit, preventing circular validation. */
+    std::string disabled_pattern;
 
     /** Whether requests for incremental bulilds are done incrementally */
     bool incremental_builds;

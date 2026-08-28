@@ -1,0 +1,98 @@
+{
+  "version": 1,
+  "template": "V1i",
+  "cell": "g17",
+  "mode": "validity",
+  "winner": "black",
+  "position": "18,h1:ph2:ph3:ph4:ph5:ph6:ph7:ph8:ph9:ph10:ph11:ph12:ph13:ph14a17:pb16:pc15:pd15:pe14:pf14:pg13:pi12:pj12:pj18:pk12:pl12:pm12:pm13:pn13:po13:pp13:pq13:pq14:pr14:pr15:pg17",
+  "seed_lines": [
+    {
+      "line": [
+        "j16",
+        "i16",
+        "i15"
+      ],
+      "winner": "black"
+    },
+    {
+      "line": [
+        "j16",
+        "i17",
+        "m15"
+      ],
+      "winner": "black"
+    },
+    {
+      "line": [
+        "j16",
+        "e18",
+        "i15"
+      ],
+      "winner": "black"
+    },
+    {
+      "line": [
+        "j16",
+        "h16",
+        "i15"
+      ],
+      "winner": "black"
+    },
+    {
+      "line": [
+        "j16",
+        "i15",
+        "k14"
+      ],
+      "winner": "black"
+    },
+    {
+      "line": [
+        "j16",
+        "h18",
+        "m15"
+      ],
+      "winner": "black"
+    }
+  ],
+  "hint_lines": [],
+  "ordering_provenance": {
+    "role": "move_order_only",
+    "manual_nodes": 4
+  },
+  "move_orders": [
+    {
+      "path": [],
+      "moves": [
+        "j16"
+      ]
+    },
+    {
+      "path": [
+        "j16"
+      ],
+      "moves": [
+        "i15",
+        "j13"
+      ]
+    },
+    {
+      "path": [
+        "j16",
+        "i15"
+      ],
+      "moves": [
+        "k14"
+      ]
+    },
+    {
+      "path": [
+        "j16",
+        "j13"
+      ],
+      "moves": [
+        "h16"
+      ]
+    }
+  ]
+}

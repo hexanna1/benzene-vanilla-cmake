@@ -184,7 +184,8 @@ HashDB<T>::~HashDB()
     if ((ret = m_db->close(m_db, CLOSE_FLAGS)) != 0) 
     {
         m_db->err(m_db, ret, "%s", m_filename.c_str());
-        throw BenzeneException("HashDB: error closing db!");
+        LogSevere() << "HashDB: error closing database '" << m_filename
+                    << "'.\n";
     }
     m_db = 0;
 }

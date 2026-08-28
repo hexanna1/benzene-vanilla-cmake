@@ -18,7 +18,9 @@
 #include "StateDB.hpp"
 #include "SolverDB.hpp"
 
+#include <atomic>
 #include <limits>
+#include <map>
 #include <boost/thread.hpp>
 #include <boost/date_time/posix_time/posix_time.hpp>
 
@@ -182,6 +184,25 @@ inline std::ostream& operator<<(std::ostream& os, const DfpnBounds& bounds)
 
 static const int DFPN_MAX_THREADS = 64;
 
+struct alignas(128) DfpnThreadFlag
+{
+    DfpnThreadFlag() : value(false) { }
+
+    std::atomic<bool> value;
+};
+
+struct alignas(128) DfpnThreadStatistics
+{
+    DfpnThreadStatistics()
+        : terminal(0), midCalls(0), vcBuilds(0), wastedWork(0)
+    { }
+
+    size_t terminal;
+    std::atomic<size_t> midCalls;
+    size_t vcBuilds;
+    size_t wastedWork;
+};
+
 /** Hash table for virtual bounds.
     @ingroup dfpn
  */
@@ -191,7 +212,7 @@ public:
     void Store(int id, size_t depth, SgHashCode hash, const DfpnBounds& bounds);
     void Lookup(size_t depth, SgHashCode hash, DfpnBounds& bounds);
     void Remove(int id, size_t depth, SgHashCode hash, const DfpnBounds& bounds,
-                bool solved, bool *path_solved);
+                bool solved, DfpnThreadFlag* path_solved);
 private:
     struct Entry
     {
@@ -653,6 +674,10 @@ public:
     /** See ThreadWork() */
     void SetThreadWork(size_t threadWork);
 
+    /** Preferred move order for a state. Unlisted moves retain the solver's
+        normal ordering. */
+    void SetMoveOrder(const HexState& state, const PointSequence& moves);
+
     /** Name of backup file for db. */
     std::string DbBakFilename() const;
 
@@ -752,7 +777,7 @@ private:
     boost::thread_specific_ptr<HexBoard> m_workBoard;
     boost::thread_specific_ptr<DfpnHistory> m_history;
     boost::thread_specific_ptr<int> m_thread_id;
-    bool m_thread_path_solved[DFPN_MAX_THREADS];
+    DfpnThreadFlag m_thread_path_solved[DFPN_MAX_THREADS];
 
     boost::mutex m_topmid_mutex;
     boost::mutex m_abort_mutex;
@@ -792,6 +817,9 @@ private:
     /** See ThreadWork() */
     size_t m_threadWork;
 
+    /** See SetMoveOrder(). */
+    std::map<SgHashCode, PointSequence> m_moveOrder;
+
     /** See DbBakFilename() */
     std::string m_db_bak_filename;
 
@@ -815,15 +843,11 @@ private:
         this so that it is checked twice a second. */
     size_t m_checkTimerAbortCalls;
 
-    bool m_aborted;
+    std::atomic<bool> m_aborted;
 
     GuiFx m_guiFx;
 
-    size_t m_numTerminal;
-
-    size_t m_numMIDcalls;
-
-    size_t m_numVCbuilds;
+    DfpnThreadStatistics m_threadStatistics[DFPN_MAX_THREADS];
 
     SgStatisticsExt<float, std::size_t> m_moveOrderingPercent;
 
@@ -832,8 +856,6 @@ private:
     SgStatisticsExt<float, std::size_t> m_considerSetSize;
 
     SgStatisticsExt<float, std::size_t> m_deltaIncrease;
-
-    size_t m_totalWastedWork;
 
     SgHistogram<float, std::size_t> m_allEvaluation;
 
@@ -845,7 +867,7 @@ private:
 
 public:
     void RunThread(int id, const DfpnBounds& maxBounds,
-                   const HexState& state, HexBoard& board);
+                   const HexState& state, HexBoard* board);
 
 private:
     struct TopMidData
@@ -878,6 +900,8 @@ private:
                DfpnData& data);
 
     size_t CreateData(DfpnData& data, const DfpnData& parentData);
+
+    void ApplyMoveOrder(DfpnData& data);
 
     void UpdateSolvedBestMove(const DfpnBounds& bounds,
 			      DfpnData& data,
@@ -1056,6 +1080,12 @@ inline size_t DfpnSolver::ThreadWork() const
 inline void DfpnSolver::SetThreadWork(size_t threadWork)
 {
     m_threadWork = threadWork;
+}
+
+inline void DfpnSolver::SetMoveOrder(const HexState& state,
+                                     const PointSequence& moves)
+{
+    m_moveOrder[state.Hash()] = moves;
 }
 
 inline std::string DfpnSolver::DbBakFilename() const

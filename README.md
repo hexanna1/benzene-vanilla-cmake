@@ -25,12 +25,12 @@ A modern C++ compiler, such as g++ 4.8 or above
 ```
 
 ```
-CMakve version 3.5 or above
+CMake version 3.16 or above
 ```
 
 Dependent libraries: 
 ```
-Boost, version 1.54 or higher
+Boost, version 1.70 or higher
 on Ubuntu, install boost via sudo apt-get install libboost-all-dev
 ```
 
@@ -200,6 +200,30 @@ param_mohex use_parallel_solver 1
 param_dfpn threads 4
 param_mohex ponder 1
 ``` 
+
+### V1i edge template
+
+This repository includes a MoHex proof that the V1i edge template is valid
+and carrier-minimal. All 76 possible intrusions and all 76 carrier-cell
+removals are proved. After building MoHex with 19x19 support, reproduce the
+complete verification with:
+
+```sh
+sh proofs/check-v1i.sh build/src/mohex/mohex
+```
+
+The JSON recipes in `proofs/` contain the complete seeded continuations and
+static move ordering needed for the two difficult positions. The checker
+verifies every seeded result before retaining it and recombining the parent;
+the proof requires no external evaluator.
+
+The i13 move ordering was generated with the KataHex 20240812 model at 1,000
+visits per recorded node. KataHex is used only to order MoHex's search: it
+supplies no proof result, is not trusted for correctness, and is not needed to
+replay the verification.
+
+Individual solves have a 12-hour safety limit. `MOHEX_TIMEOUT`,
+`MOHEX_SEED_TIMEOUT`, and `MOHEX_JOBS` override the defaults.
 
 ## Commands and Parameters
 

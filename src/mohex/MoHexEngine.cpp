@@ -193,7 +193,7 @@ const SgUctNode* MoHexEngine::FindState(const Game& game) const
     // no previous search has been performed.
     const StoneBoard& oldPosition = search.SharedData().rootState.Position();
     const StoneBoard& newPosition = game.Board();
-    if (&oldPosition.Const() == 0)
+    if (oldPosition.ConstPtr() == 0)
         throw HtpFailure() << "No previous search";
     if (oldPosition.Width() != newPosition.Width() ||
         oldPosition.Height() != newPosition.Height())
@@ -1119,4 +1119,3 @@ void MoHexEngine::StopPonder()
 #endif // GTPENGINE_PONDER
 
 //----------------------------------------------------------------------------
-

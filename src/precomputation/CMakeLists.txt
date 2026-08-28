@@ -9,4 +9,4 @@ target_link_libraries(pattern_precomputation
         hex
         util
 	${Boost_LIBRARIES}
-	db)
+	BerkeleyDB::BerkeleyDB)

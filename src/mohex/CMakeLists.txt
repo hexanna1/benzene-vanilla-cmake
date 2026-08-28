@@ -22,4 +22,4 @@ target_link_libraries(mohex
         simpleplayers
         ${Boost_LIBRARIES}
         #boost_system boost_filesystem boost_program_options boost_thread boost_date_time
-        db)
+        BerkeleyDB::BerkeleyDB)

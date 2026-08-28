@@ -19,12 +19,14 @@ namespace
 /** The start/end of a ladder pattern. */
 struct BuilderPattern
 {
+    std::string name;
     bitset_t black, empty;
     HexPoint endpoint;
     int height;
     
-    BuilderPattern(const bitset_t& b, const bitset_t& em, HexPoint e, int h)
-        : black(b), empty(em), endpoint(e), height(h)
+    BuilderPattern(const std::string& n, const bitset_t& b,
+                   const bitset_t& em, HexPoint e, int h)
+        : name(n), black(b), empty(em), endpoint(e), height(h)
     { };
 };
 
@@ -39,7 +41,7 @@ bool ShiftBuilderPattern(BuilderPattern& pat, HexDirection dir,
         return false;
     if (!BoardUtil::ShiftBitset(brd.Const(), pat.empty, dir, empty)) 
         return false;
-    pat = BuilderPattern(black, empty, endpoint, pat.height);
+    pat = BuilderPattern(pat.name, black, empty, endpoint, pat.height);
     return true;
 }
 
@@ -52,7 +54,7 @@ VCPattern RotatePattern(const VCPattern& pat, const StoneBoard& brd)
     HexPoint endpoint2 = BoardUtil::Rotate(brd.Const(), pat.Endpoint(1));
     bitset_t must = BoardUtil::Rotate(brd.Const(), pat.MustHave());
     bitset_t oppt = BoardUtil::Rotate(brd.Const(), pat.NotOpponent());
-    return VCPattern(endpoint1, endpoint2, must, oppt);
+    return VCPattern(pat.Name(), endpoint1, endpoint2, must, oppt);
 }
 
 /** Mirrors pattern on given board. */
@@ -62,7 +64,7 @@ VCPattern MirrorPattern(const VCPattern& pat, const StoneBoard& brd)
     HexPoint endpoint2 = BoardUtil::Mirror(brd.Const(), pat.Endpoint(1));
     bitset_t must = BoardUtil::Mirror(brd.Const(), pat.MustHave());
     bitset_t oppt = BoardUtil::Mirror(brd.Const(), pat.NotOpponent());
-    return VCPattern(endpoint1, endpoint2, must, oppt);
+    return VCPattern(pat.Name(), endpoint1, endpoint2, must, oppt);
 }
 
 /** Applies the reverse-mapping; used to reverse the direction of
@@ -106,7 +108,7 @@ bool ReversePattern(VCPattern& pat, const StoneBoard& brd)
         {
             HexPoint endpoint1 = ReversePoint(pat.Endpoint(0), brd);
             HexPoint endpoint2 = ReversePoint(pat.Endpoint(1), brd);
-            pat = VCPattern(endpoint1, endpoint2, must, oppt);
+            pat = VCPattern(pat.Name(), endpoint1, endpoint2, must, oppt);
             return true;
         }
     } while (pat.ShiftPattern(DIR_EAST, brd));
@@ -191,14 +193,24 @@ void VCPattern::CreatePatterns(int width, int height)
 {
     LogFine() << "VCPattern::CreatePatterns(" 
               << width << ", " << height << ")\n";
-    std::ifstream fin;
-    try {
-        std::string file = MiscUtil::OpenFile("vc-patterns.txt", fin);
-        LogConfig() << "VCPattern: loading pattern templates from '" 
-                    << file << "'.\n";
-    }
-    catch (BenzeneException& e) {
-        throw BenzeneException() << "VCPattern: " << e.what();
+    std::stringstream fin;
+    const char* patternFiles[] = {
+        "vc-patterns.txt",
+        "edge-template-vc-patterns.txt"
+    };
+    for (std::size_t i = 0; i < sizeof(patternFiles) / sizeof(patternFiles[0]);
+         ++i)
+    {
+        std::ifstream source;
+        try {
+            std::string file = MiscUtil::OpenFile(patternFiles[i], source);
+            LogConfig() << "VCPattern: loading pattern templates from '"
+                        << file << "'.\n";
+            fin << source.rdbuf() << "\n\n";
+        }
+        catch (BenzeneException& e) {
+            throw BenzeneException() << "VCPattern: " << e.what();
+        }
     }
     std::vector<VCPattern> out[BLACK_AND_WHITE];
     std::vector<BuilderPattern> start, end;
@@ -212,37 +224,51 @@ void VCPattern::CreatePatterns(int width, int height)
         std::string tmp, name, type;
         std::vector<std::string> carrier;
         std::istringstream is;
-        if (!getline(fin, line)) 
-            break;
-        if (line == "") 
+        bool foundHeader = false;
+        while (getline(fin, line))
+        {
+            std::string::size_type first = line.find_first_not_of(" \t");
+            if (first != std::string::npos && line[first] != '#')
+            {
+                foundHeader = true;
+                break;
+            }
+        }
+        if (!foundHeader)
             break;
         is.str(line);
-        is >> name;
-        is >> name;
+        is >> tmp >> name;
+        if (tmp != "name" || name.empty())
+            throw BenzeneException("Malformed VC pattern name: " + line);
         is.clear();
         
-        getline(fin, line);
+        if (!getline(fin, line))
+            throw BenzeneException("Missing type for VC pattern " + name);
         is.str(line);
-        is >> type;
-        is >> type;
+        is >> tmp >> type;
+        if (tmp != "type")
+            throw BenzeneException("Malformed type for VC pattern " + name);
         is.clear();
 
-        getline(fin, line);
+        if (!getline(fin, line))
+            throw BenzeneException("Missing height for VC pattern " + name);
         is.str(line);
         is >> tmp;
         is >> patternHeight;
+        if (tmp != "height" || !is)
+            throw BenzeneException("Malformed height for VC pattern " + name);
         is.clear();
 
         while (true) 
         {
-            getline(fin, line);
-            if (line == "") 
+            if (!getline(fin, line) || line.empty())
                 break;
             carrier.push_back(line);
         }
-        BenzeneAssert(!carrier.empty());
-        BenzeneAssert(patternHeight == -1 
-                      || patternHeight <= (int)carrier.size());
+        if (carrier.empty())
+            throw BenzeneException("Empty carrier for VC pattern " + name);
+        if (patternHeight != -1 && patternHeight > (int)carrier.size())
+            throw BenzeneException("Invalid height for VC pattern " + name);
 
         // abort if pattern too large for board
         if ((int)carrier.size() > height) 
@@ -268,21 +294,30 @@ void VCPattern::CreatePatterns(int width, int height)
                     break;
                 }
                 HexPoint p = HexPointUtil::coordsToPoint(col, row);
-                switch(sym[0]) 
+                if (sym == "*")
+                    empty.set(p);
+                else if (sym == "E")
                 {
-                case '*': empty.set(p); break;
-                case 'E': endpoint = p; empty.set(p); break;
-                case 'B': black.set(p); break;
-                case '.': break;
-                default: BenzeneAssert(false);
+                    if (endpoint != SOUTH)
+                        throw BenzeneException("Multiple endpoints in VC pattern "
+                                               + name);
+                    endpoint = p;
+                    empty.set(p);
                 }
+                else if (sym == "B")
+                    black.set(p);
+                else if (sym != ".")
+                    throw BenzeneException("Invalid symbol in VC pattern "
+                                           + name + ": " + sym);
                 col++;
             }
             if (!patternFits)
                 break;
             if (numcol == -1) 
                 numcol = col;
-            BenzeneAssert(numcol == col);
+            if (numcol != col)
+                throw BenzeneException("Unequal row widths in VC pattern "
+                                       + name);
             row--;
         }
 
@@ -295,25 +330,31 @@ void VCPattern::CreatePatterns(int width, int height)
 
         if (type == "complete") 
         {
+            if (endpoint == SOUTH)
+                throw BenzeneException("Complete pattern with no endpoint: "
+                                       + name);
             numComplete++;
-            VCPattern pat(endpoint, SOUTH, black, empty);
+            VCPattern pat(name, endpoint, SOUTH, black, empty);
             complete.push_back(pat);
         } 
         else if (type == "start") 
         {
             if (endpoint == SOUTH)
                 throw BenzeneException("Start pattern with no endpoint!");
-            start.push_back(BuilderPattern(black, empty, endpoint, 
+            start.push_back(BuilderPattern(name, black, empty, endpoint,
                                            patternHeight));
         } 
         else if (type == "end") 
         {
-            end.push_back(BuilderPattern(black, empty, endpoint, 
+            end.push_back(BuilderPattern(name, black, empty, endpoint,
                                          patternHeight));
         }
+        else
+        {
+            throw BenzeneException("Unknown type for VC pattern " + name
+                                   + ": " + type);
+        }
     }
-    fin.close();
-
     // Build ladder patterns by combining start and end patterns
     LogFine() << "Combining start(" << start.size()
               << ") and end(" << end.size() << ")...\n";
@@ -359,7 +400,8 @@ void VCPattern::CreatePatterns(int width, int height)
                 // endpoints, since the add will always fail.
                 if (!sb.Const().Adjacent(st.endpoint, bp.endpoint))
                 {
-                    VCPattern pat(st.endpoint, bp.endpoint, black, empty);
+                    VCPattern pat(st.name + "+" + bp.name,
+                                  st.endpoint, bp.endpoint, black, empty);
                     complete.push_back(pat);
                     numConstructed++;
                 }
@@ -381,12 +423,13 @@ void VCPattern::CreatePatterns(int width, int height)
 
 //----------------------------------------------------------------------------
 
-VCPattern::VCPattern(HexPoint end1, HexPoint end2, const bitset_t& must_have, 
-                     const bitset_t& not_oppt)
+VCPattern::VCPattern(const std::string& name, HexPoint end1, HexPoint end2,
+                     const bitset_t& must_have, const bitset_t& not_oppt)
     : m_must_have(must_have), 
       m_not_oppt(not_oppt), 
       m_end1(end1), 
-      m_end2(end2)
+      m_end2(end2),
+      m_name(name)
 {
 }
 

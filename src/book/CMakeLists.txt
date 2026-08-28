@@ -13,5 +13,4 @@ target_link_libraries(book
         fuego_smartgame
         fuego_gtpengine
         pthread
-        db)
-
+        BerkeleyDB::BerkeleyDB)

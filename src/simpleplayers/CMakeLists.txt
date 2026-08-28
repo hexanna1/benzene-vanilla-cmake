@@ -12,4 +12,4 @@ include_directories(${top_srcdir}/src
 target_link_libraries(simpleplayers hex book
        fuego_smartgame
        fuego_gtpengine
-       util solver commonengine db)
+       util solver commonengine BerkeleyDB::BerkeleyDB)

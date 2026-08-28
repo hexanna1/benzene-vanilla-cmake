@@ -30,15 +30,7 @@ void MiscUtil::FindProgramDir(int argc, char* argv[])
 {
     if (argc == 0 || argv == 0)
         return;
-    # if defined(BOOST_FILESYSTEM_VERSION)
-        BenzeneAssert (BOOST_FILESYSTEM_VERSION == 2 || BOOST_FILESYSTEM_VERSION == 3);
-    #endif
-
-    #if (defined (BOOST_FILESYSTEM_VERSION) && (BOOST_FILESYSTEM_VERSION == 3))
-        programDir = path(argv[0]).branch_path();
-    #else
-        programDir = path(argv[0], native).branch_path();
-    #endif
+    programDir = path(argv[0]).parent_path();
 }
 
 void MiscUtil::WordToBytes(unsigned word, byte* out)
@@ -77,41 +69,23 @@ std::string MiscUtil::OpenFile(std::string name, std::ifstream& f)
     std::string programDirFile;
     std::string absFile;
     std::string dataFile;
-    # if defined(BOOST_FILESYSTEM_VERSION)
-        BenzeneAssert (BOOST_FILESYSTEM_VERSION == 2 || BOOST_FILESYSTEM_VERSION == 3);
-    #endif
     {
         path p = programDir / name;
-        p.normalize();
-        #if (defined (BOOST_FILESYSTEM_VERSION) && (BOOST_FILESYSTEM_VERSION == 3))
-            programDirFile = p.string();
-        #else
-            programDirFile = p.native_file_string();
-        #endif
+        programDirFile = p.string();
         f.open(programDirFile.c_str());
         if (f.is_open())
             return programDirFile;
     }
     {
         path p = boost::filesystem::path(ABS_TOP_SRCDIR) / "share" / name;
-        p.normalize();
-        #if (defined (BOOST_FILESYSTEM_VERSION) && (BOOST_FILESYSTEM_VERSION == 3))
-            absFile = p.string();
-        #else
-            absFile = p.native_file_string();
-        #endif
+        absFile = p.string();
         f.open(absFile.c_str());
         if (f.is_open())
             return absFile;
     }
     {
         path p = boost::filesystem::path(DATADIR) / name;
-        p.normalize();
-        #if (defined (BOOST_FILESYSTEM_VERSION) && (BOOST_FILESYSTEM_VERSION == 3))
-            dataFile = p.string();
-        #else
-            dataFile = p.native_file_string();
-        #endif
+        dataFile = p.string();
         f.open(dataFile.c_str());
         if (f.is_open())
             return dataFile;
@@ -123,4 +97,3 @@ std::string MiscUtil::OpenFile(std::string name, std::ifstream& f)
 }
 
 //----------------------------------------------------------------------------
-

@@ -440,7 +440,7 @@ void MoHexThreadState::VCMInTree(const HexBoard& vcbrd,
         if (! p.HasChildren())
         {
             // Record responses for when this child is expanded
-            vcm.push_back(MoHexSharedData::VCMPair((uint8_t)probe));
+            vcm.push_back(MoHexSharedData::VCMPair(probe));
             for (BitsetIterator it(responses); it; ++it)
                 vcm.back().responses.push_back(*it);
             continue;
@@ -487,7 +487,7 @@ void MoHexThreadState::VCMFromParent(std::vector<SgUctMoveInfo>& moves)
             continue;
         m_sharedData->treeStatistics.vcmExpandedLater++;
         SgUctValue totalGamma = 0.0f;
-        const vector<uint8_t>& responses = data.vcm[i].responses;
+        const vector<HexPoint>& responses = data.vcm[i].responses;
         for (size_t j = 0; j < responses.size(); ++j)
         {
             for (size_t k = 0; k < moves.size(); ++k)
