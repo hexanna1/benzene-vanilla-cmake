@@ -225,6 +225,29 @@ replay the verification.
 Individual solves have a 12-hour safety limit. `MOHEX_TIMEOUT`,
 `MOHEX_SEED_TIMEOUT`, and `MOHEX_JOBS` override the defaults.
 
+### VII1d edge template
+
+Run both checks for all 124 carrier cells from the repository root
+with Python 3.10 or later.
+
+```sh
+cmake -S . -B build-25x9 -DCMAKE_BUILD_TYPE=Release -DMOHEX_MAX_BOARD_SIZE=25x9
+cmake --build build-25x9 --target mohex
+python3 proofs/vii1d/verify.py
+```
+
+Use `--mode validity` or `--mode minimality` to run one check and
+`--jobs 2` to run two solver processes. Each group starts with an empty
+table. The compressed GTP files supply moves and search hints. The
+verifier checks the resulting wins and their geometric implications.
+
+The validity check first proves the smaller templates it uses, up to
+VI1c. Use `--assume-donors` only if you have verified those templates.
+
+Minimality disables all template patterns. A White win with two White
+stones and Black to play proves both deletions because either stone can
+serve as White's opening after deleting the other.
+
 ## Commands and Parameters
 
 Wolve and MoHex provides a variety of commands and allow to configure the players by specifying a rich amount of parameters. 

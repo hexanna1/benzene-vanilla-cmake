@@ -13,15 +13,33 @@
 #include "SolverDB.hpp"
 #include "SortedSequence.hpp"
 
+#include <vector>
+
 _BEGIN_BENZENE_NAMESPACE_
+
+class VCPattern;
 
 //----------------------------------------------------------------------------
 
 /** Deduce equivalent states, etc. */
 namespace ProofUtil 
 {
+    /** Require both endpoints to reach their goals through actual stones. The
+        support must survive a hostile exterior. */
+    bool PatternConnectionProof(const StoneBoard& board, HexColor winner,
+                                const VCPattern& pattern, bitset_t& support);
+
     /** Compute the maximum possible proof. */
-    bitset_t MaximumProofSet(const HexBoard& brd, HexColor toPlay);
+    bitset_t MaximumProofSet(const StoneBoard& actual, HexColor winner);
+
+    /** Preserve goal connectivity for every subset of carrier moves. */
+    bitset_t ConnectionAnchors(const StoneBoard& board, HexColor winner,
+                              const bitset_t& carrier);
+
+    /** Return attacks that intersect every selected support. */
+    bitset_t SelectProofCover(const bitset_t& attacks,
+                             const std::vector<bitset_t>& supports,
+                             bitset_t& selected);
 
     /** The proof for a losing state is the union the proofs for each
         move. This function returns the proof defined by all opponent

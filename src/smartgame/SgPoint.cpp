@@ -127,7 +127,7 @@ void SgReadPoint::Read(std::istream& in) const
         return;
     }
     int col = c - 'a' + 1;
-    if (c >= 'j')
+    if (SG_MAX_SIZE < 26 && c >= 'j')
         --col;
     istringstream sin(s.substr(1));
     int row;

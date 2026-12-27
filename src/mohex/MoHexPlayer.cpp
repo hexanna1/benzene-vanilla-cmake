@@ -302,7 +302,7 @@ SgUctTree* MoHexPlayer::TryReuseSubtree(const MoHexSharedData& oldData,
     // no previous search has been performed.
     const StoneBoard& oldPosition = oldData.rootState.Position();
     const StoneBoard& newPosition = newData.rootState.Position();
-    if (oldPosition.ConstPtr() == 0)
+    if (oldPosition.ConstPtr() == 0) //added by Chao
         return 0;
     if (oldPosition.Width() != newPosition.Width() ||
         oldPosition.Height() != newPosition.Height())
@@ -337,7 +337,7 @@ SgUctTree* MoHexPlayer::TryReuseSubtree(const MoHexSharedData& oldData,
     if (!samePosition)
     {
         MoHexSharedData::StateData oldDataState;
-        if (oldData.stateData.Get(newState.Hash(), oldDataState))
+        if (oldData.StateDataMap().Get(newState.Hash(), oldDataState))
         {
             // Check that the old knowledge is equal to the new knowledge
             // in the would-be root node.
@@ -396,13 +396,13 @@ SgUctTree* MoHexPlayer::TryReuseSubtree(const MoHexSharedData& oldData,
 
         HexState state(newState);
         CopyKnowledgeData(tree, tree.Root(), state, oldData, newData);
-        float kReuse = (oldData.stateData.Count() > 0) 
-            ? float(newData.stateData.Count()) 
-              / float(oldData.stateData.Count())
+        float kReuse = (oldData.StateDataMap().Count() > 0)
+            ? float(newData.StateDataMap().Count())
+              / float(oldData.StateDataMap().Count())
             : 0.0f;
         int kReusePercent = static_cast<int>(100 * kReuse);
         LogInfo() << "MoHexPlayer: Reusing " 
-                  << newData.stateData.Count() << " knowledge states ("
+                  << newData.StateDataMap().Count() << " knowledge states ("
                   << kReusePercent << "%)\n";
         return &tree;
     }
@@ -421,10 +421,10 @@ void MoHexPlayer::CopyKnowledgeData(const SgUctTree& tree,
     {
         const SgHashCode hash = state.Hash();
         MoHexSharedData::StateData data;
-        if (!oldData.stateData.Get(hash, data))
+        if (!oldData.StateDataMap().Get(hash, data))
             return;
         //LogInfo() << "copied " << hash << '\n';
-        newData.stateData.Add(hash, data);
+        newData.StateDataMap().Add(hash, data);
     }
     if (!node.HasChildren())
         return;

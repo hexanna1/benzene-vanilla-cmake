@@ -97,6 +97,8 @@ void HexHtpEngine::Play(HexColor color, HexPoint move)
 
 void HexHtpEngine::NewGame(int width, int height)
 {
+    if (width < 1 || width > MAX_WIDTH || height < 1 || height > MAX_HEIGHT)
+        throw HtpFailure() << "unsupported board dimensions " << width << "x" << height;
     if (width != m_game.Board().Width() || 
         height != m_game.Board().Height()) 
     {
@@ -170,7 +172,7 @@ void HexHtpEngine::CmdNewGame(HtpCommand& cmd)
     cmd.CheckNuArgLessEqual(2);
     if (cmd.NuArg() == 0)
         throw HtpFailure() << "Must specify board dimensions!";
-    int width = cmd.ArgMinMax<int>(0, 1, MAX_WIDTH);
+    int width = cmd.ArgMinMax<int>(0, 1, cmd.NuArg() == 1 ? MAX_HEIGHT : MAX_WIDTH);
     int height = width;
     if (cmd.NuArg() == 2)
         height = cmd.ArgMinMax<int>(1, 1, MAX_HEIGHT);
@@ -335,7 +337,8 @@ void HexHtpEngine::CmdLoadSgf(HtpCommand& cmd)
     if (!file)
         throw HtpFailure() << "cannot load file";
     SgGameReader sgreader(file, 13);
-    SgNode* root = sgreader.ReadGame(); 
+    HexSgUtil::GameTree tree(sgreader.ReadGame());
+    SgNode* root = tree.get();
     if (root == 0)
         throw HtpFailure() << "cannot load file";
     sgreader.PrintWarnings(std::cerr);

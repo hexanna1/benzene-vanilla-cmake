@@ -28,6 +28,8 @@ public:
 
     void AddAnalyzeCommands(HtpCommand& cmd);
 
+    void EnsureTT();
+
 private:
     Game& m_game;
 
@@ -36,6 +38,8 @@ private:
     DfsSolver& m_solver;
 
     boost::scoped_ptr<DfsHashTable>& m_tt;
+
+    int m_ttSize;
 
     boost::scoped_ptr<DfsDB>& m_db;
 

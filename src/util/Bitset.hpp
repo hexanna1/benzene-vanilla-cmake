@@ -35,7 +35,11 @@ _BEGIN_BENZENE_NAMESPACE_
 /** Maximum size of a bitset. 
     Very important. Only mess with this if you know what you are
     doing! */
-#if defined(SUPPORT_19x19)
+#if defined(SUPPORT_26x26)
+static const int BITSETSIZE = 704;
+#elif defined(SUPPORT_25x9)
+static const int BITSETSIZE = 256;
+#elif defined(SUPPORT_19x19)
 
 /** Actually need only 361+7 for 19x19. */
 static const int BITSETSIZE = 384;

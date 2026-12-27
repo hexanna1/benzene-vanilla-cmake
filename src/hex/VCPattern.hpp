@@ -18,6 +18,13 @@ class VCPattern;
 
 typedef std::vector<VCPattern> VCPatternSet;
 
+struct VCPatternCheck
+{
+    HexPoint first, second, anchor, second_anchor;
+    bool local;
+};
+typedef std::vector<VCPatternCheck> VCPatternChecks;
+
 //----------------------------------------------------------------------------
 
 /** Precomputed pattern specifying a virtual connection/ladder. */
@@ -25,16 +32,17 @@ class VCPattern
 {        
 public: 
     VCPattern(const std::string& name, HexPoint end1, HexPoint end2,
-              const bitset_t& must_have, const bitset_t& not_oppt);
+              const bitset_t& must_have, const bitset_t& not_oppt,
+              bool local = false);
 
     ~VCPattern();
 
     /** Returns the set of patterns for the given boardsize; creates
-        patterns if they currently do not exist. Returned set of
-        patterns will always be empty if width does not equal
-        height. */
+        patterns if they currently do not exist. */
     static const VCPatternSet& GetPatterns(int width, int height, 
                                            HexColor color);
+
+    static const VCPatternChecks& GetChecks(int width, int height, HexColor color);
 
     /** Returns cells that this player must have. */
     bitset_t MustHave() const;
@@ -48,8 +56,10 @@ public:
     /** Returns the source pattern name. */
     const std::string& Name() const;
 
+    bool IsLocal() const;
+
     /** Returns true if this pattern matches the given board. */
-    bool Matches(HexColor color, const StoneBoard& brd) const;
+    bool Matches(const bitset_t& own, const bitset_t& opponent) const;
 
     /** Shifts the pattern in direction dir, if possible. Returns true
         on success, false if shifted pattern goes off board. 
@@ -68,6 +78,8 @@ private:
 
     std::string m_name;
 
+    bool m_local;
+
     //------------------------------------------------------------------------
 
     typedef std::map< std::pair<int, int>, VCPatternSet > VCPatternSetMap;
@@ -78,9 +90,11 @@ private:
 
     /** Returns the set of PatternSets already constructed. */
     static VCPatternSetMap& GetConstructed(HexColor color);
+    typedef std::map<std::pair<int, int>, VCPatternChecks> VCPatternChecksMap;
+    static VCPatternChecksMap& GetConstructedChecks(HexColor color);
 
     /** Creates the patterns for a given boardsize. */
-    static void CreatePatterns(int width, int height);
+    static void CreatePatterns(int width, int height, HexColor requested);
 };
 
 inline bitset_t VCPattern::MustHave() const
@@ -102,6 +116,11 @@ inline HexPoint VCPattern::Endpoint(int i) const
 inline const std::string& VCPattern::Name() const
 {
     return m_name;
+}
+
+inline bool VCPattern::IsLocal() const
+{
+    return m_local;
 }
 
 //----------------------------------------------------------------------------

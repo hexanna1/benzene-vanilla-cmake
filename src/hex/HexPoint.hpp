@@ -71,7 +71,13 @@ _BEGIN_BENZENE_NAMESPACE_
 */
 // @{ 
 
-#if defined(SUPPORT_19x19)
+#if defined(SUPPORT_26x26)
+static const int MAX_WIDTH  = 26;
+static const int MAX_HEIGHT = 26;
+#elif defined(SUPPORT_25x9)
+static const int MAX_WIDTH  = 25;
+static const int MAX_HEIGHT = 9;
+#elif defined(SUPPORT_19x19)
 
 /** The maximum width of a valid ConstBoard. */
 static const int MAX_WIDTH  = 19;
@@ -101,7 +107,15 @@ static const int MAX_HEIGHT = 13;
 
 //----------------------------------------------------------------------------
 
-#if defined(SUPPORT_19x19)
+#if defined(SUPPORT_26x26)
+
+#include "HexPoints26x26.hpp"
+
+#elif defined(SUPPORT_25x9)
+
+#include "HexPoints25x9.hpp"
+
+#elif defined(SUPPORT_19x19)
 
 #include "HexPoints19x19.hpp"
 

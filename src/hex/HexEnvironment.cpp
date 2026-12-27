@@ -17,8 +17,8 @@ HexEnvironment::HexEnvironment(int width, int height)
 
 void HexEnvironment::NewGame(int width, int height)
 {
-    if (brd->GetPosition().Width() != width 
-        && brd->GetPosition().Height() != height)
+    if (brd->GetPosition().Width() != width
+        || brd->GetPosition().Height() != height)
     {
         /** @todo Make board resizable? Until then, make sure all
             HexBoard parameters are copied here! */
@@ -140,6 +140,12 @@ void HexEnvironmentCommands::ParamVC(HtpCommand& cmd)
             << param.and_over_edge << '\n'
             << "[bool] use_patterns "
             << param.use_patterns << '\n'
+            << "[bool] use_local_patterns "
+            << param.use_local_patterns << '\n'
+            << "[bool] use_pattern_semis "
+            << param.use_pattern_semis << '\n'
+            << "[bool] use_free_local_patterns "
+            << param.use_free_local_patterns << '\n'
             << "[bool] use_non_edge_patterns "
             << param.use_non_edge_patterns << '\n'
             << "[string] disabled_pattern "
@@ -158,6 +164,12 @@ void HexEnvironmentCommands::ParamVC(HtpCommand& cmd)
             param.and_over_edge = cmd.Arg<bool>(1);
         else if (name == "use_patterns")
             param.use_patterns = cmd.Arg<bool>(1);
+        else if (name == "use_local_patterns")
+            param.use_local_patterns = cmd.Arg<bool>(1);
+        else if (name == "use_pattern_semis")
+            param.use_pattern_semis = cmd.Arg<bool>(1);
+        else if (name == "use_free_local_patterns")
+            param.use_free_local_patterns = cmd.Arg<bool>(1);
         else if (name == "use_non_edge_patterns")
             param.use_non_edge_patterns = cmd.Arg<bool>(1);
         else if (name == "disabled_pattern")

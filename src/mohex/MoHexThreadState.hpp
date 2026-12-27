@@ -85,17 +85,53 @@ struct MoHexSharedData
 
     MoHexBoard rootBoard;
 
-    /** Stores fillin information for states in the tree. */
-    HashMap<StateData> stateData;
-
     TreeStatistics treeStatistics;
     
     explicit MoHexSharedData(int fillinMapBits);
+
+    MoHexSharedData(const MoHexSharedData& other);
+
+    /** Allocate before starting search workers. */
+    HashMap<StateData>& StateDataMap();
+
+    const HashMap<StateData>& StateDataMap() const;
+
+private:
+    int m_fillinMapBits;
+
+    /** Stores fillin information for states in the tree. */
+    boost::scoped_ptr<HashMap<StateData> > m_stateData;
 };
 
 inline MoHexSharedData::MoHexSharedData(int fillinMapBits)
-    : stateData(fillinMapBits)
+    : m_fillinMapBits(fillinMapBits)
 { 
+}
+
+inline MoHexSharedData::MoHexSharedData(const MoHexSharedData& other)
+    : gameSequence(other.gameSequence),
+      rootState(other.rootState),
+      rootConsider(other.rootConsider),
+      rootBoard(other.rootBoard),
+      treeStatistics(other.treeStatistics),
+      m_fillinMapBits(other.m_fillinMapBits),
+      m_stateData(other.m_stateData
+          ? new HashMap<StateData>(*other.m_stateData) : 0)
+{
+}
+
+inline HashMap<MoHexSharedData::StateData>& MoHexSharedData::StateDataMap()
+{
+    if (!m_stateData)
+        m_stateData.reset(new HashMap<StateData>(m_fillinMapBits));
+    return *m_stateData;
+}
+
+inline const HashMap<MoHexSharedData::StateData>&
+MoHexSharedData::StateDataMap() const
+{
+    BenzeneAssert(m_stateData);
+    return *m_stateData;
 }
 
 //----------------------------------------------------------------------------

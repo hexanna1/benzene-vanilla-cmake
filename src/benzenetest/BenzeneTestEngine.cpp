@@ -50,6 +50,7 @@ HexPoint BenzeneTestEngine::GenMove(HexColor color, bool useGameClock)
         return SWAP_PIECES;
     HexEval score;
     double maxTime = TimeForMove(color);
+    m_dfpnSolverCommands.EnsureTT();
     return m_player->GenMove(HexState(m_game.Board(), color), m_game, 
                              m_pe.SyncBoard(m_game.Board()), maxTime, score);
 }

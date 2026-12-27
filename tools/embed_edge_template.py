@@ -209,6 +209,81 @@ def embed(template, to_play="blue"):
     }
 
 
+def _fixed_ports(stones, carrier, size, first_row, color):
+    if color == "red":
+        edges = {"north": {(col, first_row) for col in range(1, size + 1)},
+                 "south": {(col, size) for col in range(1, size + 1)}}
+    else:
+        edges = {"west": {(1, row) for row in range(first_row, size + 1)},
+                 "east": {(size, row) for row in range(first_row, size + 1)}}
+
+    def neighbors(point):
+        if point in edges:
+            yield from edges[point]
+        else:
+            yield from adjacent(point, size)
+            for edge, cells in edges.items():
+                if point in cells:
+                    yield edge
+
+    unvisited = stones | edges.keys()
+    quotient = set()
+    while unvisited:
+        start = unvisited.pop()
+        group = [start]
+        goals = set()
+        ports = set()
+        for point in group:
+            if point in edges:
+                goals.add(point)
+            for other in neighbors(point):
+                if other in unvisited:
+                    unvisited.remove(other)
+                    group.append(other)
+                elif other in carrier:
+                    ports.add(other)
+        if goals or ports:
+            quotient.add((frozenset(goals), frozenset(ports)))
+    return quotient
+
+
+def compact_row_offset(embedding):
+    """Find the largest crop preserving both colors' connections among carrier
+    cells and goals. By monotonicity it suffices to check the empty and fully
+    friendly exterior for each color.
+    """
+    size = embedding["size"]
+    carrier = set(map(parse_cell, embedding["carrier"]))
+    fixed = {color: set(map(parse_cell, embedding[color]))
+             for color in ("red", "blue")}
+    top = min(row for _, row in carrier)
+    if top <= 2:
+        return 0
+    carrier -= fixed["red"] | fixed["blue"]
+
+    def quotients(first_row):
+        retained = {color: {point for point in stones if point[1] >= first_row}
+                    for color, stones in fixed.items()}
+        exterior = {(col, row) for col in range(1, size + 1)
+                    for row in range(first_row, size + 1)}
+        exterior -= retained["red"] | retained["blue"] | carrier
+        result = {}
+        for color, stones in retained.items():
+            hostile = _fixed_ports(stones, carrier, size, first_row, color)
+            friendly = _fixed_ports(stones | exterior, carrier, size, first_row, color)
+            if hostile != friendly:
+                return None
+            result[color] = hostile
+        return result
+
+    original = quotients(1)
+    if original is not None:
+        for first_row in range(top - 1, 1, -1):
+            if quotients(first_row) == original:
+                return first_row - 1
+    return 0
+
+
 def hexworld_url(embedding):
     tokens = []
     side = "red"

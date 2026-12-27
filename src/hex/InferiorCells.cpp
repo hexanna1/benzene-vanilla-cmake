@@ -1,10 +1,6 @@
 //----------------------------------------------------------------------------
 /** @file InferiorCells.cpp
 
-    @todo Handle a sink in the inferior component graph being
-    partially outside the mustplay -- in this case, no representative
-    of the sink need be chosen (they are all losing).
-
     @note The set of inferior cells must be recomputed each time the
     inferioriry graph or the reversible info is changed.
     Inferior() does this computation lazily when required.
@@ -44,6 +40,115 @@ bitset_t InferiorCells::Inferior() const
 	BenzeneAssert((m_inferior & SReversible()).none());
     }
     return m_inferior;
+}
+
+bitset_t InferiorCells::Inferior(const bitset_t& knownLosingMoves) const
+{
+    return Inferior(knownLosingMoves, SReversible());
+}
+
+bitset_t InferiorCells::Inferior(const bitset_t& knownLosingMoves,
+                               const bitset_t& reversible) const
+{
+    bitset_t ordinary;
+    bitset_t excluded = Vulnerable() | reversible;
+    if (reversible == SReversible())
+        ordinary = Inferior();
+    else
+    {
+        Digraph<HexPoint> graph(m_inf_graph);
+        for (BitsetIterator p(excluded); p; ++p)
+            graph.RemoveVertex(*p);
+        ordinary = InferiorCellsUtil::PrunableFromInferiorityGraph(graph);
+    }
+    if (knownLosingMoves.none())
+        return ordinary;
+    bitset_t losing;
+    std::vector<HexPoint> pending;
+    const std::set<HexPoint>& vertices = m_inf_graph.Vertices();
+    for (std::set<HexPoint>::const_iterator it = vertices.begin();
+         it != vertices.end(); ++it)
+        if (knownLosingMoves.test(*it) && !excluded.test(*it))
+        {
+            losing.set(*it);
+            pending.push_back(*it);
+        }
+    while (!pending.empty())
+    {
+        HexPoint point = pending.back();
+        pending.pop_back();
+        const std::set<HexPoint>& predecessors = m_inf_graph.InSet(point);
+        for (std::set<HexPoint>::const_iterator it = predecessors.begin();
+             it != predecessors.end(); ++it)
+            if (!losing.test(*it) && !excluded.test(*it))
+            {
+                losing.set(*it);
+                pending.push_back(*it);
+            }
+    }
+    return ordinary | losing;
+}
+
+bitset_t InferiorCells::SReversible(const bitset_t& rawMustplay) const
+{
+    bitset_t result = SReversible();
+    if (m_rejected_reversible_patterns.empty())
+        return result;
+
+    bool omitted = false;
+    for (const ReversiblePattern& pattern : m_reversible_patterns)
+        if (!result.test(pattern.reversed) || !rawMustplay.test(pattern.reversed))
+        {
+            omitted = true;
+            break;
+        }
+    // Adding dependencies cannot make a rejected pattern admissible.
+    if (!omitted)
+        return result;
+    const bitset_t eligible = rawMustplay - result - Vulnerable();
+    bool retry = false;
+    for (const ReversiblePattern& pattern : m_rejected_reversible_patterns)
+        if (eligible.test(pattern.reversed))
+        {
+            retry = true;
+            break;
+        }
+    if (!retry)
+        return result;
+
+    // A subset of the accepted dependencies is still acyclic.
+    std::vector<ReversiblePattern> selected;
+    bitset_t carriers, blockers;
+    for (std::size_t i = 0; i < m_reversible_patterns.size(); ++i)
+    {
+        const ReversiblePattern& pattern = m_reversible_patterns[i];
+        if (result.test(pattern.reversed) && rawMustplay.test(pattern.reversed))
+        {
+            selected.push_back(pattern);
+            carriers |= pattern.carrier;
+            blockers |= pattern.blockers;
+        }
+    }
+    const bitset_t filled = Fillin(BLACK) | Fillin(WHITE);
+    for (std::size_t i = 0; i < m_rejected_reversible_patterns.size(); ++i)
+    {
+        const ReversiblePattern& pattern = m_rejected_reversible_patterns[i];
+        if (!rawMustplay.test(pattern.reversed)
+            || result.test(pattern.reversed)
+            || Vulnerable().test(pattern.reversed)
+            || ((pattern.carrier | pattern.blockers) & filled).any())
+            continue;
+        if ((pattern.carrier & blockers).none()
+            || (pattern.blockers & carriers).none()
+            || CanAddReversiblePattern(pattern.carrier, pattern.blockers, selected))
+        {
+            selected.push_back(pattern);
+            result.set(pattern.reversed);
+            carriers |= pattern.carrier;
+            blockers |= pattern.blockers;
+        }
+    }
+    return result;
 }
 
 
@@ -104,9 +209,8 @@ void InferiorCells::AddVulnerable(HexPoint vulnerable,
     a way that for all k<n, r_k (resp. r_k and s_k) not in C_n, then
     all the s_n can be pruned.
     (the carrier does not include s_n nor r_n)
-    In practice, we keep a set of all the patterns that gave a pruning,
-    and we make greedily sure that every new pattern blocks no other one
-    or is blocked by no other one.
+    A pattern i must precede j when C_i contains a blocker of j.
+    Thus any acyclic dependency graph supplies the required ordering.
 */
 /** blocker is INVALID_POINT for a strong-reverse pattern, and the
     reversed for a threat-reverse one. */
@@ -120,14 +224,22 @@ void InferiorCells::AddSReversible(HexPoint reversible,
     if (m_vulnerable.test(reversible) || m_s_reversible.test(reversible))
         return;
 
+    BenzeneAssert(!carrier.test(reversible) && !carrier.test(reverser));
+    bitset_t blockers;
+    blockers.set(reverser);
+    if (is_threat)
+        blockers.set(reversible);
+
     if ((!m_s_reversible_carriers.test(reverser)
 	 && (!is_threat ||
 	     !m_s_reversible_carriers.test(reversible)))
 	||
-	(carrier & m_blockers).none())
+	(carrier & m_blockers).none()
+        || CanAddReversiblePattern(carrier, blockers, m_reversible_patterns))
     {
-        m_blockers.set(reverser);
-	if (is_threat) m_blockers.set(reversible);
+        m_reversible_patterns.push_back(
+            ReversiblePattern(reversible, carrier, blockers));
+        m_blockers |= blockers;
 	m_s_reversible_carriers |= carrier;
 	m_s_reversible.set(reversible);
 	m_s_reversers[reversible].insert(reverser);
@@ -135,7 +247,40 @@ void InferiorCells::AddSReversible(HexPoint reversible,
 	m_inferior_computed = false;
 	AssertPairwiseDisjoint();
     }
+    else
+        m_rejected_reversible_patterns.push_back(
+            ReversiblePattern(reversible, carrier, blockers));
 } 
+
+bool InferiorCells::CanAddReversiblePattern(const bitset_t& carrier,
+                         const bitset_t& blockers,
+                         const std::vector<ReversiblePattern>& patterns)
+{
+    // Any new cycle must pass through the added pattern.
+    std::vector<bool> reached(patterns.size(), false);
+    std::vector<std::size_t> pending;
+    for (std::size_t i = 0; i < patterns.size(); ++i)
+        if ((carrier & patterns[i].blockers).any())
+        {
+            reached[i] = true;
+            pending.push_back(i);
+        }
+    while (!pending.empty())
+    {
+        std::size_t i = pending.back();
+        pending.pop_back();
+        if ((patterns[i].carrier & blockers).any())
+            return false;
+        for (std::size_t j = 0; j < patterns.size(); ++j)
+            if (!reached[j]
+                && (patterns[i].carrier & patterns[j].blockers).any())
+            {
+                reached[j] = true;
+                pending.push_back(j);
+            }
+    }
+    return true;
+}
 
 void InferiorCells::AddInferior(HexPoint inferior,
 				HexPoint superior)
@@ -167,6 +312,10 @@ void InferiorCells::AddVulnerableFrom(const InferiorCells& other)
 
 void InferiorCells::AddSReversibleFrom(const InferiorCells& other)
 {
+    BenzeneAssert(m_reversible_patterns.empty());
+    BenzeneAssert(m_rejected_reversible_patterns.empty());
+    m_reversible_patterns = other.m_reversible_patterns;
+    m_rejected_reversible_patterns = other.m_rejected_reversible_patterns;
     for (BitsetIterator p(other.SReversible()); p; ++p)
     {
         m_s_reversible.set(*p);
@@ -215,6 +364,8 @@ void InferiorCells::ClearSReversible()
     RemoveSReversible(m_s_reversible);
     m_blockers = EMPTY;
     m_s_reversible_carriers = EMPTY;
+    m_reversible_patterns.clear();
+    m_rejected_reversible_patterns.clear();
     m_inferior_computed = false;
 }
 
@@ -250,6 +401,9 @@ void InferiorCells::RemoveVulnerable(const bitset_t& vulnerable)
     Thus, calling this function should be avoided. */
 void InferiorCells::RemoveSReversible(HexPoint reversible)
 {
+  bitset_t removed;
+  removed.set(reversible);
+  RemoveRejectedReversible(removed);
   if (m_s_reversible.test(reversible)) {
       m_s_reversers[reversible].clear();
       m_s_reversible.reset(reversible);
@@ -259,11 +413,28 @@ void InferiorCells::RemoveSReversible(HexPoint reversible)
 
 void InferiorCells::RemoveSReversible(const bitset_t& reversible)
 {
+    RemoveRejectedReversible(reversible);
     for (BitsetIterator p(reversible & m_s_reversible); p; ++p) {
         m_s_reversers[*p].clear();
     }
     m_s_reversible = m_s_reversible - reversible;
     m_inferior_computed = false;
+}
+
+void InferiorCells::RemoveRejectedReversible(const bitset_t& reversed)
+{
+    std::vector<ReversiblePattern>::iterator out =
+        m_rejected_reversible_patterns.begin();
+    for (std::vector<ReversiblePattern>::iterator it = out;
+         it != m_rejected_reversible_patterns.end(); ++it)
+        if (!reversed.test(it->reversed))
+        {
+            if (out != it)
+                *out = *it;
+            ++out;
+        }
+    m_rejected_reversible_patterns.erase(out,
+                                        m_rejected_reversible_patterns.end());
 }
 
 void InferiorCells::RemoveInferior(HexPoint inferior)

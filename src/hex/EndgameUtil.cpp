@@ -88,7 +88,10 @@ bitset_t ComputeConsiderSet(const HexBoard& brd, HexColor color)
 {
     bitset_t consider = VCUtil::GetMustplay(brd, color);
     const InferiorCells& inf = brd.GetInferiorCells();
-    consider = consider - inf.All()
+    const bitset_t knownLosing = brd.GetPosition().GetEmpty() - consider;
+    const bitset_t reversible = inf.SReversible(consider);
+    consider = consider - inf.Fillin(BLACK) - inf.Fillin(WHITE)
+          - inf.Vulnerable() - reversible - inf.Inferior(knownLosing, reversible)
           - ComputeLossesViaStrategyStealingArgument(brd.GetPosition(), color);
     if (brd.GetPosition().IsSelfRotation())
         consider = RemoveRotations(brd.GetPosition(), consider);
@@ -240,8 +243,8 @@ bool EndgameUtil::IsWonGame(const HexBoard& brd, HexColor color,
     return false;
 }
 
-bool EndgameUtil::IsLostGame(const HexBoard& brd, HexColor color, 
-                             bitset_t& proof)
+bool EndgameUtil::IsLostGame(const HexBoard& brd, HexColor color,
+                             bitset_t& proof, bitset_t& consider)
 {
     if (brd.GetGroups().GetWinner() == !color)
     {
@@ -254,7 +257,8 @@ bool EndgameUtil::IsLostGame(const HexBoard& brd, HexColor color,
         proof = carrier | StonesInProof(brd, !color);
 	return true;
     }
-    if (ComputeConsiderSet(brd, color).none())
+    consider = ComputeConsiderSet(brd, color);
+    if (consider.none())
     {
         proof = brd.GetPosition().GetEmpty() | StonesInProof(brd, !color);
         return true;

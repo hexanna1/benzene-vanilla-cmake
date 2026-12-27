@@ -53,9 +53,10 @@ Resistance::~Resistance()
 
 void Resistance::Evaluate(const HexBoard& brd)
 {
-    AdjacencyGraph graph[BLACK_AND_WHITE];
-    ResistanceUtil::AddAdjacencies(brd, graph);
-    Evaluate(brd, graph);
+    ConductanceValues values;
+    for (BWIterator c; c; ++c)
+        ComputeScores(*c, brd.GetGroups(), brd.Cons(*c), values, m_scores[*c]);
+    ComputeScore();
 }
 
 void Resistance::Evaluate(const HexBoard& brd, 
@@ -80,6 +81,30 @@ void Resistance::Evaluate(const Groups& groups,
 
 namespace
 {
+    int ConnectionSize(const AdjacencyGraph& graph, HexPoint a, HexPoint b)
+    {
+        return graph[a][b];
+    }
+
+    int ConnectionSize(const VCS& connections, HexPoint a, HexPoint b)
+    {
+        return connections.FullExists(a, b)
+            ? 1 + static_cast<int>(connections.FullIntersection(a, b).count())
+            : 0;
+    }
+
+    bitset_t EarlierNeighbors(const AdjacencyGraph&, HexPoint,
+                              const bitset_t& earlier)
+    {
+        return earlier;
+    }
+
+    bitset_t EarlierNeighbors(const VCS& connections, HexPoint p,
+                              const bitset_t& earlier)
+    {
+        return earlier & connections.GetFullNbs(p);
+    }
+
     /** Sets all cell scores to an explicitly undefined value. */
     void SetAllToInfinity(const StoneBoard& brd, HexEval* out)
     {
@@ -109,8 +134,9 @@ namespace
     }
 }
 
+template<class Connections>
 void Resistance::ComputeScores(HexColor color, const Groups& groups,
-                               const AdjacencyGraph& graph, 
+                               const Connections& connections,
                                const ConductanceValues& values, 
                                HexEval* out)
 {
@@ -141,21 +167,29 @@ void Resistance::ComputeScores(HexColor color, const Groups& groups,
     Mat<double> G(n, n);
     std::vector<double> sinkG(n, 0.0);
     G = 0.0;
+    bitset_t earlier;
     for (int i = 0; i < n; ++i)
     {
         HexPoint ip = indexToPoint[i];
-        for (int j = 0; j < i; ++j)
+        // Captain order preserves the order of floating-point additions.
+        const bitset_t peers = values.no_connection == 0.0
+            ? EarlierNeighbors(connections, ip, earlier) : earlier;
+        for (BitsetIterator it(peers); it; ++it)
         {
-            HexPoint jp = indexToPoint[j];
-            double c = Conductance(brd, color, ip, jp, graph[ip][jp], values);
+            HexPoint jp = *it;
+            int j = pointToIndex[jp];
+            double c = Conductance(brd, color, ip, jp,
+                                   ConnectionSize(connections, ip, jp), values);
             G(i, i) += c;
             G(j, j) += c;
             G(i, j) -= c;
             G(j, i) -= c;                
         }
-        double c = Conductance(brd, color, ip, sink, graph[ip][sink], values);
+        double c = Conductance(brd, color, ip, sink,
+                               ConnectionSize(connections, ip, sink), values);
         G(i, i) += c;
         sinkG[i] += c;
+        earlier.set(ip);
     }
 
     // Put some current on the source
@@ -172,7 +206,7 @@ void Resistance::ComputeScores(HexColor color, const Groups& groups,
     {
         double sum = fabs(sinkG[i] * V[i]);
         for (int j = 0; j < n; ++j)
-            sum += fabs(G(i,j) * (V[i] - V[j]));
+            sum += fabs(G(j, i) * (V[i] - V[j]));
         out[indexToPoint[i]] = sum;
     }
 }

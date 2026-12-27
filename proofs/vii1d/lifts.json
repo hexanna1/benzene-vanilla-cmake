@@ -1,0 +1,101 @@
+{
+  "template": "VII1d",
+  "replies": [
+    {
+      "move": "j21",
+      "donor": "V1b",
+      "anchor": "j21",
+      "reflect": false,
+      "bridges": [
+        [
+          "j20",
+          "k20"
+        ]
+      ],
+      "remap": {
+        "f1": "l19"
+      }
+    },
+    {
+      "move": "j21",
+      "donor": "V1g",
+      "anchor": "j21",
+      "reflect": false,
+      "bridges": [
+        [
+          "j20",
+          "k20"
+        ]
+      ],
+      "remap": {
+        "h1": "l19"
+      }
+    },
+    {
+      "move": "j21",
+      "donor": "V1j",
+      "anchor": "j21",
+      "reflect": false,
+      "bridges": [
+        [
+          "j20",
+          "k20"
+        ]
+      ],
+      "remap": {
+        "i1": "l19"
+      }
+    },
+    {
+      "move": "j21",
+      "donor": "V1h",
+      "anchor": "j21",
+      "reflect": false,
+      "bridges": [
+        [
+          "j20",
+          "k20"
+        ]
+      ],
+      "remap": {
+        "i1": "l19"
+      }
+    },
+    {
+      "move": "j21",
+      "donor": "V1a",
+      "anchor": "j21",
+      "reflect": true,
+      "bridges": [
+        [
+          "j20",
+          "k20"
+        ]
+      ],
+      "remap": {}
+    },
+    {
+      "move": "j21",
+      "donor": "V1i",
+      "anchor": "j21",
+      "reflect": false,
+      "bridges": [
+        [
+          "j20",
+          "k20"
+        ]
+      ],
+      "remap": {
+        "i1": "l19"
+      }
+    },
+    {
+      "move": "k20",
+      "donor": "VI1b",
+      "anchor": "k20",
+      "reflect": false,
+      "bridges": [],
+      "remap": {}
+    }
+  ]
+}

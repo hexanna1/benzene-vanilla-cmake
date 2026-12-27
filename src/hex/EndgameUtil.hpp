@@ -27,6 +27,10 @@ namespace EndgameUtil
         solid chains and for winning scs/vcs. */
     bool IsLostGame(const HexBoard& brd, HexColor color, bitset_t& proof);
 
+    /** On a non-loss, also return the moves that survived pruning. */
+    bool IsLostGame(const HexBoard& brd, HexColor color, bitset_t& proof,
+                    bitset_t& consider);
+
     bool IsLostGame(const HexBoard& brd, HexColor color);
 
     /** Returns true if this is a winning/losing state for color (as
@@ -84,6 +88,13 @@ inline bool EndgameUtil::IsLostGame(const HexBoard& brd, HexColor color)
 {
     bitset_t proof;
     return IsLostGame(brd, color, proof);
+}
+
+inline bool EndgameUtil::IsLostGame(const HexBoard& brd, HexColor color,
+                                     bitset_t& proof)
+{
+    bitset_t consider;
+    return IsLostGame(brd, color, proof, consider);
 }
 
 inline bool EndgameUtil::IsWonGame(const HexBoard& brd, HexColor color)

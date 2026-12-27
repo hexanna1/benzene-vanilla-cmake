@@ -13,6 +13,8 @@ Logger::Logger()
     : m_streams(),
       m_levels()
 {
+    pthread_mutex_init(&m_buffer_mutex, 0);
+    pthread_mutex_init(&m_map_mutex, 0);
     for (int i = 0; i < MAX_THREADS; ++i)
         m_thread_buffer[i].id = 0;
     AddStream(std::cerr, LOG_LEVEL_INFO);
@@ -20,6 +22,8 @@ Logger::Logger()
 
 Logger::~Logger()
 {
+    pthread_mutex_destroy(&m_map_mutex);
+    pthread_mutex_destroy(&m_buffer_mutex);
 }
 
 Logger& Logger::Global()

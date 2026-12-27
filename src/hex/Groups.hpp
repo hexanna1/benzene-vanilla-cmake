@@ -50,8 +50,7 @@ public:
     const bitset_t& Nbs() const;
     
     /** Returns the captains of neighboring groups whose color belongs
-        to colorset. If first time, neighbors in each colorset will be
-        computed. */
+        to colorset. */
     const bitset_t& Nbs(HexColorSet colorset) const;
 
 private:
@@ -64,45 +63,27 @@ private:
 
     bitset_t m_members;
 
-    bitset_t m_nbs;
-
-    /** Pointer to Groups object which this Group belongs. */
-    const Groups* m_groups;
-
-    /** Indices of neighbouring groups in parent Groups's list of
-        groups. We don't use pointers because then it would be
-        difficult to copy a Groups object. */
-    std::vector<std::size_t> m_nbs_index;
-
-    /** True if the colorset neighbours have been computed yet. */
-    mutable bool m_colorsets_computed;
-
     /** Computed colorset neighbours. */
-    mutable bitset_t m_nbs_colorset[NUM_COLOR_SETS];
+    bitset_t m_nbs_colorset[NUM_COLOR_SETS];
 
-    Group(const Groups* groups, HexColor color, HexPoint captain, 
+    Group(HexColor color, HexPoint captain,
           const bitset_t& members, const bitset_t& nbs);
 
-    void ComputeColorsetNbs() const;
 };
 
 inline Group::Group()
-    : m_captain(INVALID_POINT),
-      m_groups(0),
-      m_colorsets_computed(false)
+    : m_captain(INVALID_POINT)
 {
 }
 
 /** Used only by GroupBuilder::Build(). */
-inline Group::Group(const Groups* groups, HexColor color, HexPoint captain, 
+inline Group::Group(HexColor color, HexPoint captain,
                     const bitset_t& members, const bitset_t& nbs)
     : m_color(color),
       m_captain(captain),
-      m_members(members),
-      m_nbs(nbs),
-      m_groups(groups),
-      m_colorsets_computed(false)
+      m_members(members)
 {
+    m_nbs_colorset[ALL_COLORS] = nbs;
 }
 
 inline std::size_t Group::Size() const
@@ -133,7 +114,12 @@ inline const bitset_t& Group::Members() const
 
 inline const bitset_t& Group::Nbs() const
 {
-    return m_nbs;
+    return m_nbs_colorset[ALL_COLORS];
+}
+
+inline const bitset_t& Group::Nbs(HexColorSet colorset) const
+{
+    return m_nbs_colorset[colorset];
 }
 
 //---------------------------------------------------------------------------

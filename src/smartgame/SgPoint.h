@@ -83,16 +83,15 @@ const int SG_MIN_SIZE = 2;
         The default value is 19, but the code can be compiled using the
         predefined macro SG_DEFINE_MAX_SIZE to specify a different value for
         better space efficiency (and speed) if only small boards are used or
-        to support larger boards. Currently, only maximum sizes up to 25 are
-        supported, because of limitations of the string representation of
-        points. Note that if SG_DEFINE_MAX_SIZE is used, external projects
-        using the SmartGame library must also compiled with the same definition
+        to support larger boards. At size 26 the column alphabet includes I.
+        If SG_DEFINE_MAX_SIZE is used, external projects using the SmartGame
+        library must also be compiled with the same definition
         for SG_DEFINE_MAX_SIZE, otherwise run-time crashes will occur because
         of a disagreement on array sizes. */
     const int SG_MAX_SIZE = 19;
 #else
     BOOST_STATIC_ASSERT(SG_DEFINE_MAX_SIZE >= SG_MIN_SIZE);
-    BOOST_STATIC_ASSERT(SG_DEFINE_MAX_SIZE <= 25);
+    BOOST_STATIC_ASSERT(SG_DEFINE_MAX_SIZE <= 26);
 
     const int SG_MAX_SIZE = SG_DEFINE_MAX_SIZE;
 #endif
@@ -214,7 +213,7 @@ namespace SgPointUtil {
 inline char Letter(int coord)
 {
     SG_ASSERT_GRIDRANGE(coord);
-    return char('A' + (coord - (coord >= 9 ? 0 : 1)));
+    return char('A' + (coord - (SG_MAX_SIZE < 26 && coord >= 9 ? 0 : 1)));
 }
 
 std::string PointToString(SgPoint p);

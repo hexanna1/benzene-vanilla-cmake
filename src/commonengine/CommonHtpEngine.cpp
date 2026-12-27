@@ -29,8 +29,8 @@ CommonHtpEngine::CommonHtpEngine(int boardsize)
       m_se(m_board.Width(), m_board.Height()),
       m_dfsSolver(),
       m_dfpnSolver(),
-      m_dfsHashTable(new DfsHashTable(1 << 20)), // TT with 2^20 entries
-      m_dfpnHashTable(new DfpnHashTable(1 << 21)), // TT with 2^21 entries
+      m_dfsHashTable(),
+      m_dfpnHashTable(),
       m_dfsDB(0),
       m_dfpnDB(0),
       m_dfsParam(),
@@ -171,7 +171,8 @@ void CommonHtpEngine::CmdHandbookAdd(HtpCommand& cmd)
         throw HtpFailure() << "cannot load sgf";
 
     SgGameReader sgreader(sgffile, 13);
-    SgNode* root = sgreader.ReadGame(); 
+    HexSgUtil::GameTree tree(sgreader.ReadGame());
+    SgNode* root = tree.get();
     if (root == 0)
         throw HtpFailure() << "cannot load file";
     sgreader.PrintWarnings(std::cerr);
@@ -524,7 +525,8 @@ void CommonHtpEngine::CmdAddFillinToSgf(HtpCommand& cmd)
     if (!file)
         throw HtpFailure() << "cannot load file";
     SgGameReader sgreader(file, 13);
-    SgNode* root = sgreader.ReadGame(); 
+    HexSgUtil::GameTree tree(sgreader.ReadGame());
+    SgNode* root = tree.get();
     if (root == 0)
         throw HtpFailure() << "cannot load file";
     sgreader.PrintWarnings(std::cerr);

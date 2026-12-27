@@ -42,14 +42,19 @@ set(CMAKE_CXX_STANDARD 11)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-set(MOHEX_MAX_BOARD_SIZE 19 CACHE STRING "Maximum supported board size (13, 14, or 19)")
-set_property(CACHE MOHEX_MAX_BOARD_SIZE PROPERTY STRINGS 13 14 19)
-if(MOHEX_MAX_BOARD_SIZE STREQUAL "19")
+# Smaller board limits reduce storage for every board and bitset.
+set(MOHEX_MAX_BOARD_SIZE 19 CACHE STRING "Maximum supported board size (13, 14, 19, 25x9, or 26)")
+set_property(CACHE MOHEX_MAX_BOARD_SIZE PROPERTY STRINGS 13 14 19 25x9 26)
+if(MOHEX_MAX_BOARD_SIZE STREQUAL "26")
+    add_compile_definitions(SUPPORT_26x26 SG_DEFINE_MAX_SIZE=26)
+elseif(MOHEX_MAX_BOARD_SIZE STREQUAL "25x9")
+    add_compile_definitions(SUPPORT_25x9 SG_DEFINE_MAX_SIZE=25)
+elseif(MOHEX_MAX_BOARD_SIZE STREQUAL "19")
     add_compile_definitions(SUPPORT_19x19)
 elseif(MOHEX_MAX_BOARD_SIZE STREQUAL "14")
     add_compile_definitions(SUPPORT_14x14)
 elseif(NOT MOHEX_MAX_BOARD_SIZE STREQUAL "13")
-    message(FATAL_ERROR "MOHEX_MAX_BOARD_SIZE must be 13, 14, or 19")
+    message(FATAL_ERROR "MOHEX_MAX_BOARD_SIZE must be 13, 14, 19, 25x9, or 26")
 endif()
 
 set(pkgdatadir "${CMAKE_CURRENT_SOURCE_DIR}/share")
@@ -164,6 +169,8 @@ set(SOURCE_FILES
         src/hex/HexPoints13x13.hpp
         src/hex/HexPoints14x14.hpp
         src/hex/HexPoints19x19.hpp
+        src/hex/HexPoints25x9.hpp
+        src/hex/HexPoints26x26.hpp
         src/hex/HexProp.cpp
         src/hex/HexProp.hpp
         src/hex/HexSgUtil.cpp

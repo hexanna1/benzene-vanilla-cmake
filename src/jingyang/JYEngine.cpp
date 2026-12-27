@@ -126,6 +126,7 @@ HexPoint JYEngine::DoSearch(HexColor color, double maxTime)
     HexState state(m_game.Board(), color);
     if (m_useParallelSolver)
     {
+        m_dfpnSolverCommands.EnsureTT();
         PlayAndSolve ps(*m_pe.brd, *m_se.brd, m_player, m_dfpnSolver, 
                         m_dfpnPositions, m_game);
         return ps.GenMove(state, maxTime);

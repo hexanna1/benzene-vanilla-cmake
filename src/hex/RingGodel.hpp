@@ -88,7 +88,6 @@ private:
     {
         std::vector<RingGodel> valid_godel;
 
-        std::vector<std::size_t> godel_to_index;
 
         ValidGodelData();
     };

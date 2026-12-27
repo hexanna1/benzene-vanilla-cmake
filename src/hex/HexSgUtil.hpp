@@ -5,6 +5,7 @@
 #ifndef HEXSGUTIL_HPP
 #define HEXSGUTIL_HPP
 
+#include <memory>
 #include "SgBlackWhite.h"
 #include "SgPoint.h"
 #include "SgProp.h"
@@ -20,6 +21,12 @@ _BEGIN_BENZENE_NAMESPACE_
 /** Utilities to convert from/to Hex and Sg. */
 namespace HexSgUtil
 {
+    struct DeleteTree
+    {
+        void operator()(SgNode* root) const { root->DeleteTree(); }
+    };
+    using GameTree = std::unique_ptr<SgNode, DeleteTree>;
+
     /** Converts a HexPoint to a SgPoint. */
     SgPoint HexPointToSgPoint(HexPoint p, int height);
 

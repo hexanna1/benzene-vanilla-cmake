@@ -21,8 +21,7 @@
 #include <cassert>
 #include <cmath>
 
-static void lu(const Mat<double> &X, Mat<double> &L, Mat<double> &U,
-               Vec<int> &p)
+static void lu(const Mat<double> &X, Mat<double> &U, Vec<int> &p)
 {
   assert(X.ys() == X.xs());
   
@@ -33,7 +32,6 @@ static void lu(const Mat<double> &X, Mat<double> &L, Mat<double> &U,
   U = X;
 
   p.setSize(n);
-  L.setSize(n, n);
 
   for(k = 0; k < n - 1; k++) {
     // determine u.  Alt. u=max_index(abs(U(k,n-1,k,k)));
@@ -50,18 +48,17 @@ static void lu(const Mat<double> &X, Mat<double> &L, Mat<double> &U,
 
     if(U(k, k) != 0.) {
       //U(k+1,n-1,k,k)/=U(k,k);
-      for(i = k + 1; i < n; i++)
-        U(k, i) /= U(k, k);
       // Should be:  U(k+1,n-1,k+1,n-1)-=U(k+1,n-1,k,k)*U(k,k,k+1,n-1);
       // but this is too slow.
       // Instead work directly on the matrix data-structure.
-      double *iPos = U.data() + (k + 1) * U.xs();
-      double *kPos = U.data() + k * U.xs();
+      const double* pivot = U.data() + k * n;
       for(i = k + 1; i < n; i++) {
-        for(j = k + 1; j < n; j++) {
-          *(iPos + j) -= *(iPos + k) * *(kPos + j);
-        }
-        iPos += U.xs();
+        double* row = U.data() + i * n;
+        if(row[k] == 0.)
+          continue;
+        const double factor = row[k] /= pivot[k];
+        for(j = k + 1; j < n; j++)
+          row[j] -= factor * pivot[j];
       }
     }
     
@@ -69,16 +66,7 @@ static void lu(const Mat<double> &X, Mat<double> &L, Mat<double> &U,
   
   p(n - 1) = n - 1;
   
-  // Set L and reset all lower elements of U.
-  // set all lower triangular elements to zero
-  for(i = 0; i < n; i++) {
-    L(i, i) = 1.;
-    for(j = i + 1; j < n; j++) {
-      L(i, j) = U(i, j);
-      U(i, j) = 0;
-      L(j, i) = 0;
-    }
-  }
+  // Store L below U. Its unit diagonal is implicit.
 }
 
 static void interchangePermutations(Vec<double> &b, const Vec<int> &p)
@@ -91,23 +79,19 @@ static void interchangePermutations(Vec<double> &b, const Vec<int> &p)
   }
 }
 
-static void forwardSubstitution(const Mat<double> &L, const Vec<double> &b,
+static void forwardSubstitution(const Mat<double> &lu, const Vec<double> &b,
                                 Vec<double> &x)
 {
-  assert(L.ys() == L.xs() && L.xs() == b.size() && b.size() == x.size());
-  int n = L.ys(), i, j, iPos;
-  double temp;
+  assert(lu.ys() == lu.xs() && lu.xs() == b.size() && b.size() == x.size());
+  const int n = lu.ys();
 
-  x(0) = b(0) / L(0, 0);
-  for(i = 1; i < n; i++) {
-    // Should be: x(i)=((b(i)-L(i,i,0,i-1)*x(0,i-1))/L(i,i))(0);
-    // but this is to slow.
-    iPos = i * L.xs();
-    temp = 0;
-    for(j = 0; j < i; j++) {
-      temp += L.data()[iPos + j] * x(j);
-    }
-    x(i) = (b(i) - temp) / L.data()[iPos + i];
+  x(0) = b(0);
+  for(int i = 1; i < n; i++) {
+    const double* row = lu.data() + i * lu.xs();
+    double sum = 0;
+    for(int j = 0; j < i; j++)
+      sum += row[j] * x(j);
+    x(i) = b(i) - sum;
   }
 }
 
@@ -135,24 +119,18 @@ static void backwardSubstitution(const Mat<double> &U, const Vec<double> &b,
   }
 }
 
-static Vec<double> lsSolve(const Mat<double> &L, const Mat<double> &U,
-                           const Vec<double> &b)
-{
-  Vec<double> x(L.ys());
-  // Solve Ly=b, Here y=x
-  forwardSubstitution(L, b, x);
-  // Solve Ux=y, Here x=y
-  backwardSubstitution(U, x, x);
-  return x;
-}
-
 Vec<double> lsSolve(const Mat<double> &A, const Vec<double> &b)
 {
-  Mat<double> L, U;
+  Mat<double> factors;
   Vec<int> p;
   Vec<double> btemp(b);
+  Vec<double> x(A.ys());
 
-  lu(A, L, U, p);
+  lu(A, factors, p);
   interchangePermutations(btemp, p);
-  return lsSolve(L, U, btemp);
+  // Solve Ly=b, Here y=x
+  forwardSubstitution(factors, btemp, x);
+  // Solve Ux=y, Here x=y
+  backwardSubstitution(factors, x, x);
+  return x;
 }

@@ -34,6 +34,10 @@ public:
 	unless there is a corresponding "TRev" one. */
     bitset_t SReversible() const;
 
+    /** Retry rejected reversals within rawMustplay. Every excluded move must
+        already lose independently of inferior-cell pruning. */
+    bitset_t SReversible(const bitset_t& rawMustplay) const;
+
     /** Returns the set of inferior cells.  This is not the same as
         the set of all cells inferior to some other cell. The
         returned is a maximal set of inferior cells that can be pruned
@@ -43,6 +47,14 @@ public:
         inferiority graph) and strong-reversible. In such a case, the
         cell will never appear in the cells returned by Inferior(). */
     bitset_t Inferior() const;
+
+    /** knownLosingMoves must be proved independently of inferior, vulnerable
+        and reversible moves. */
+    bitset_t Inferior(const bitset_t& knownLosingMoves) const;
+
+    /** Use the reversible set computed for the same mustplay. */
+    bitset_t Inferior(const bitset_t& knownLosingMoves,
+                     const bitset_t& reversible) const;
 
     bitset_t All() const;
 
@@ -138,6 +150,27 @@ private:
 
     bitset_t m_blockers;
     bitset_t m_s_reversible_carriers;
+
+    struct ReversiblePattern
+    {
+        HexPoint reversed;
+        bitset_t carrier;
+        bitset_t blockers;
+
+        ReversiblePattern(HexPoint reversed, const bitset_t& carrier,
+                          const bitset_t& blockers)
+            : reversed(reversed), carrier(carrier), blockers(blockers) { }
+    };
+
+    /** Removed patterns constrain ordering until the set is cleared. */
+    std::vector<ReversiblePattern> m_reversible_patterns;
+    std::vector<ReversiblePattern> m_rejected_reversible_patterns;
+
+    static bool CanAddReversiblePattern(
+        const bitset_t& carrier, const bitset_t& blockers,
+        const std::vector<ReversiblePattern>& patterns);
+
+    void RemoveRejectedReversible(const bitset_t& reversed);
 
     //------------------------------------------------------------------------
 

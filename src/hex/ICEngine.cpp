@@ -598,21 +598,43 @@ std::size_t ICEngine::ComputeFillin(Groups& groups, PatternState& pastate,
     if (clear_inf) inf.Clear();
     
     bool first = true;
+    bool groups_current = true;
+    const bool graph_closure =
+        m_find_presimplicial_pairs || m_iterative_dead_regions;
     while(true)
     {
+        std::size_t pattern_count;
         if (first)
-	    count += ComputePatternFillin(pastate, inf, color,
-					  mode, consider);
+	    pattern_count = ComputePatternFillin(pastate, inf, color,
+					          mode, consider);
 	else
-	    count += ComputePatternFillin(pastate, inf, color,
-					  mode, board.GetEmpty());
+	    pattern_count = ComputePatternFillin(pastate, inf, color,
+					          mode, board.GetEmpty());
+        first = false;
+        count += pattern_count;
+        if (pattern_count)
+            groups_current = false;
+        if (graph_closure && !groups_current)
+        {
+            GroupBuilder::Build(board, groups);
+            groups_current = true;
+        }
 	if (m_find_presimplicial_pairs)
 	{
 	    std::size_t loc_count = FillInVulnerable(color, groups,
 						     pastate, inf);
 	    if (UsesCapture(mode))
-	        loc_count += FillInVulnerable(!color, groups,
-					      pastate, inf);
+            {
+                // The second pass needs the updated groups.
+                if (loc_count)
+                    GroupBuilder::Build(board, groups);
+	        std::size_t other_count = FillInVulnerable(!color, groups,
+					                  pastate, inf);
+                groups_current = (other_count == 0);
+                loc_count += other_count;
+            }
+            else if (loc_count)
+                groups_current = false;
 	    if (loc_count != 0)
 	    {
 		count += loc_count;
@@ -627,6 +649,7 @@ std::size_t ICEngine::ComputeFillin(Groups& groups, PatternState& pastate,
 	    if (loc_count != 0)
 	    {
 	        count += loc_count;
+                groups_current = false;
 		continue;
 	    }
 	}
@@ -635,7 +658,12 @@ std::size_t ICEngine::ComputeFillin(Groups& groups, PatternState& pastate,
     }
     
     if (!m_iterative_dead_regions)
-        count += CliqueCutsetDead(color, groups, pastate, inf);
+    {
+        std::size_t loc_count = CliqueCutsetDead(color, groups, pastate, inf);
+        count += loc_count;
+        if (loc_count)
+            groups_current = false;
+    }
 
     bitset_t captured = inf.Fillin(!color);
     if (IsMonocolorUsingCapture(mode) && captured.any())
@@ -658,7 +686,7 @@ std::size_t ICEngine::ComputeFillin(Groups& groups, PatternState& pastate,
 	    GroupBuilder::Build(board, groups);
 	}
     }
-    else if (count)
+    else if (count && !groups_current)
         GroupBuilder::Build(board, groups);
     return count;
 }
@@ -776,6 +804,7 @@ std::size_t ICEngine::FillInVulnerable(HexColor color, Groups& groups,
 				       PatternState& pastate,
 				       InferiorCells& inf) const
 { 
+    std::size_t empty_count = groups.Board().GetEmpty().count();
     inf.ClearVulnerable();
     inf.ClearSReversible();
 
@@ -791,7 +820,7 @@ std::size_t ICEngine::FillInVulnerable(HexColor color, Groups& groups,
 	groups.Board().AddColor(color, fillin);
 	pastate.Update(fillin);
     }
-    return fillin.count();
+    return empty_count - groups.Board().GetEmpty().count();
 }
 
 /** Calls ComputeDeadRegions() and FindThreeSetCliques() and adds

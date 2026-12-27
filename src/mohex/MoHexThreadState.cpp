@@ -236,7 +236,7 @@ void MoHexThreadState::Execute(SgMove sgmove)
     if (m_usingKnowledge)
     {
         MoHexSharedData::StateData data;
-        if(m_sharedData->stateData.Get(m_state->Hash(), data))
+        if(m_sharedData->StateDataMap().Get(m_state->Hash(), data))
         {
             m_state->Position() = data.position;
             m_board = data.board;
@@ -361,7 +361,7 @@ bitset_t MoHexThreadState::ComputeKnowledge(SgUctProvenType& provenType)
     provenType = SG_NOT_PROVEN;
     SgHashCode hash = m_state->Hash();
     MoHexSharedData::StateData data;
-    if (m_sharedData->stateData.Get(hash, data))
+    if (m_sharedData->StateDataMap().Get(hash, data))
     {
         if (TRACK_KNOWLEDGE)
             LogInfo() << "cached: " << hash << '\n';
@@ -399,7 +399,7 @@ bitset_t MoHexThreadState::ComputeKnowledge(SgUctProvenType& provenType)
     //VCMerge(*m_vcBrd, data.consider, ColorToPlay());
     //VCExtend(*m_vcBrd, data.consider, ColorToPlay());
     
-    m_sharedData->stateData.Add(m_state->Hash(), data);
+    m_sharedData->StateDataMap().Add(m_state->Hash(), data);
     m_sharedData->treeStatistics.knowMovesAfter += data.consider.count();
 
     m_state->Position() = data.position;
@@ -478,7 +478,7 @@ void MoHexThreadState::VCMInTree(const HexBoard& vcbrd,
 void MoHexThreadState::VCMFromParent(std::vector<SgUctMoveInfo>& moves)
 {
     MoHexSharedData::StateData data;
-    if (!m_sharedData->stateData.Get(m_hashForLastState, data))
+    if (!m_sharedData->StateDataMap().Get(m_hashForLastState, data))
         return;
     // LogInfo() << "parent hash :" << m_hashForLastState << '\n';
     for (size_t i = 0; i < data.vcm.size(); ++i)

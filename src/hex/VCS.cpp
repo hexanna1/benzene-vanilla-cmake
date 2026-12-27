@@ -19,6 +19,9 @@ using namespace benzene;
 VCBuilderParam::VCBuilderParam()
     : and_over_edge(false),
       use_patterns(true),
+      use_local_patterns(true),
+      use_pattern_semis(false),
+      use_free_local_patterns(false),
       use_non_edge_patterns(true),
       disabled_pattern(),
       incremental_builds(true),
@@ -45,24 +48,37 @@ inline CarrierList::CarrierList(const std::vector<bitset_t>& carriers_list)
         AddNew(carriers_list[i]);
 }
 
-inline void CarrierList::AddNew(bitset_t carrier)
+inline void CarrierList::AddNew(const bitset_t& carrier)
 {
-    m_list.push_back(carrier);
+    m_list.emplace_back(carrier);
 }
 
-inline bool CarrierList::SupersetOfAny(bitset_t carrier) const
+inline void CarrierList::MoveToFront(std::size_t i) const
+{
+    if (i == 0)
+        return;
+    Elem c = m_list[i];
+    for (std::size_t j = i; j > 0; --j)
+        m_list[j] = m_list[j - 1];
+    m_list[0] = c;
+}
+
+inline bool CarrierList::SupersetOfAny(const bitset_t& carrier) const
 {
     for (std::size_t i = 0; i < m_list.size(); ++i)
         if (BitsetUtil::IsSubsetOf(m_list[i].carrier, carrier))
         {
             // Move to front
-            Elem c = m_list[i];
-            for (std::size_t j = i; j > 0; j--)
-                m_list[j] = m_list[j - 1];
-            m_list[0] = c;
+            MoveToFront(i);
             return true;
         }
     return false;
+}
+
+inline bool CarrierList::FrontIsSubsetOf(const bitset_t& carrier) const
+{
+    return !m_list.empty()
+        && BitsetUtil::IsSubsetOf(m_list.front().carrier, carrier);
 }
 
 inline bool CarrierList::RemoveSupersetsOfCheckAnyRemoved(const CarrierList& filter)
@@ -139,12 +155,31 @@ inline bool CarrierList::RemoveSupersetsOfCheckAnyRemoved(bitset_t carrier)
     return RemoveSupersetsOf<false>(carrier);
 }
 
-inline void CarrierList::RemoveSupersetsOfUnchecked(bitset_t carrier)
+inline bool CarrierList::TryAddMinimal(const bitset_t& carrier)
 {
-    RemoveSupersetsOf<false>(carrier);
+    for (std::size_t i = 0; i < m_list.size(); ++i)
+    {
+        if (BitsetUtil::IsSubsetOf(m_list[i].carrier, carrier))
+        {
+            MoveToFront(i);
+            return false;
+        }
+        if (BitsetUtil::IsSubsetOf(carrier, m_list[i].carrier))
+        {
+            // In an antichain, a strict superset rules out a later subset.
+            std::size_t keep = i;
+            for (++i; i < m_list.size(); ++i)
+                if (!BitsetUtil::IsSubsetOf(carrier, m_list[i].carrier))
+                    m_list[keep++] = m_list[i];
+            m_list.resize(keep);
+            break;
+        }
+    }
+    AddNew(carrier);
+    return true;
 }
 
-inline bool CarrierList::TrySetOld(bitset_t carrier) const
+inline bool CarrierList::TrySetOld(const bitset_t& carrier) const
 {
     for (std::size_t i = 0; i < m_list.size(); ++i)
         if (m_list[i].carrier == carrier)
@@ -241,10 +276,16 @@ inline VCS::AndList::AndList()
     m_processed_intersection.set();
 }
 
-inline VCS::AndList::AndList(bitset_t carrier)
-    : CarrierList(carrier)
+inline void VCS::AndList::Reset()
 {
+    Clear();
     m_processed_intersection.set();
+}
+
+inline void VCS::AndList::Reset(const bitset_t& carrier)
+{
+    Reset();
+    AddNew(carrier);
 }
 
 inline VCS::AndList::AndList(const std::vector<bitset_t>& carriers_list)
@@ -296,6 +337,12 @@ inline bitset_t VCS::AndList::GetIntersection() const
     return m_processed_intersection;
 }
 
+inline bool VCS::AndList::HasProcessed() const
+{
+    // Until the first carrier, the intersection has every bit set.
+    return !m_processed_intersection.all();
+}
+
 inline bool VCS::AndList::TrySetProcessed(bitset_t carrier)
 {
     if (TrySetOld(carrier))
@@ -326,11 +373,12 @@ inline VCS::OrList::OrList()
     m_intersection.set();
 }
 
-inline VCS::OrList::OrList(bitset_t carrier)
-    : CarrierList(carrier),
-      m_intersection(carrier),
-      m_queued(false)
+inline void VCS::OrList::Reset(const bitset_t& carrier)
 {
+    Clear();
+    AddNew(carrier);
+    m_intersection = carrier;
+    m_queued = false;
 }
 
 inline VCS::OrList::OrList(const CarrierList& carrier_list,
@@ -348,10 +396,8 @@ inline bitset_t VCS::OrList::GetIntersection() const
 
 inline bool VCS::OrList::TryAdd(bitset_t carrier)
 {
-    if (SupersetOfAny(carrier))
+    if (!TryAddMinimal(carrier))
         return false;
-    RemoveSupersetsOfUnchecked(carrier);
-    AddNew(carrier);
     m_intersection &= carrier;
     return true;
 }
@@ -409,10 +455,11 @@ inline void VCS::OrList::CalcIntersection()
     m_intersection = GetAllIntersection();
 }
 
-void VCS::OrList::Clear()
+inline void VCS::OrList::Reset()
 {
-    CarrierList::Clear();
+    Clear();
     m_intersection.set();
+    m_queued = false;
 }
 
 //---------------------------------------------------------------------------
@@ -426,12 +473,24 @@ inline void VCS::TestQueuesEmpty()
 VCS::VCS(HexColor color)
     : m_color(color),
       m_edge1(HexPointUtil::colorEdge1(color)),
-      m_edge2(HexPointUtil::colorEdge2(color))
+      m_edge2(HexPointUtil::colorEdge2(color)),
+      m_has_pattern_root(false),
+      m_pattern_index_valid(false),
+      m_pattern_index_width(0), m_pattern_index_height(0)
 {
-    LoadCapturedSetPatterns();
 }
 
-void VCS::LoadCapturedSetPatterns()
+namespace {
+
+// Rotated patterns refer to the original storage.
+struct CapturedPatterns
+{
+    PatternSet sets[BLACK_AND_WHITE];
+    HashedPatternSet index[BLACK_AND_WHITE];
+    CapturedPatterns();
+};
+
+CapturedPatterns::CapturedPatterns()
 {
     std::ifstream inFile;
     try {
@@ -447,28 +506,65 @@ void VCS::LoadCapturedSetPatterns()
     LogConfig() << "VCS:: parsed " << patterns.size() << " patterns.\n";
     for (std::size_t i = 0; i < patterns.size(); ++i)
     {
-        m_capturedSetPatterns[WHITE].push_back(patterns[i]);
+        sets[WHITE].push_back(patterns[i]);
         patterns[i].FlipColors();
-        m_capturedSetPatterns[BLACK].push_back(patterns[i]);
+        sets[BLACK].push_back(patterns[i]);
     }
     for (BWIterator c; c; ++c)
-        m_hash_capturedSetPatterns[*c].Hash(m_capturedSetPatterns[*c]);
+        index[*c].Hash(sets[*c]);
 }
+
+} // namespace
 
 VCS::VCS(const VCS& other)
     : m_brd(other.m_brd),
-      m_color(other.m_color)
+      m_color(other.m_color),
+      m_has_pattern_root(other.m_has_pattern_root),
+      m_root_patterns(other.m_root_patterns),
+      m_pattern_index_valid(false),
+      m_pattern_index_width(0), m_pattern_index_height(0)
 {
     BenzeneAssert(false /* TODO implement copy constructor */);
+}
+
+void VCS::SetPatternRoot(const StoneBoard& root)
+{
+    const VCPatternSet& patterns =
+        VCPattern::GetPatterns(root.Width(), root.Height(), m_color);
+    const VCPatternChecks& checks =
+        VCPattern::GetChecks(root.Width(), root.Height(), m_color);
+    Groups groups;
+    GroupBuilder::Build(root, groups);
+    const bitset_t opponent = root.GetColor(!m_color) & root.Const().GetCells();
+    m_root_patterns.clear();
+    for (std::size_t i = 0; i < patterns.size(); ++i)
+        if (((patterns[i].NotOpponent() | patterns[i].MustHave())
+             & opponent).none())
+        {
+            // Groups of actual friendly stones cannot split in descendants.
+            const VCPatternCheck& check = checks[i];
+            if (root.IsColor(check.first, m_color)
+                && root.IsColor(check.second, m_color)
+                && groups.CaptainOf(check.first) == groups.CaptainOf(check.second))
+                continue;
+            m_root_patterns.push_back(i);
+        }
+    m_has_pattern_root = true;
+    m_pattern_index_valid = false;
 }
 
 /** Computes the 0-connections defined by adjacency.*/
 void VCS::AddBaseVCs()
 {
+    const bitset_t empty = m_brd->GetEmpty();
+    bitset_t unseen = empty;
     HexColorSet not_other = HexColorSetUtil::ColorOrEmpty(m_color);
     for (GroupIterator x(*m_groups, not_other); x; ++x)
     {
-        for (BitsetIterator y(x->Nbs() & m_brd->GetEmpty()); y; ++y)
+        // Keep the first orientation of each adjacency to preserve queue order.
+        unseen.reset(x->Captain());
+        const bitset_t& candidates = x->Color() == EMPTY ? unseen : empty;
+        for (BitsetIterator y(x->Nbs() & candidates); y; ++y)
         {
             BenzeneAssert(*y == m_groups->CaptainOf(*y));
             m_statistics.base_attempts++;
@@ -479,48 +575,267 @@ void VCS::AddBaseVCs()
     }
 }
 
+namespace {
+
+const std::size_t NO_PATTERN = std::numeric_limits<std::size_t>::max();
+
+bool PatternSemiCarrier(const VCPattern& pattern, const StoneBoard& board,
+                        HexColor color, const bitset_t& missing,
+                        bitset_t& carrier, HexPoint& key)
+{
+    if (missing.count() != 1)
+        return false;
+    key = static_cast<HexPoint>(missing._Find_first());
+    if (!board.Const().IsCell(key) || !board.IsEmpty(key)
+        || key == pattern.Endpoint(0) || key == pattern.Endpoint(1)
+        || board.IsColor(pattern.Endpoint(0), !color)
+        || board.IsColor(pattern.Endpoint(1), !color))
+        return false;
+    carrier = pattern.NotOpponent() - board.GetColor(color);
+    carrier.reset(pattern.Endpoint(0));
+    carrier.reset(pattern.Endpoint(1));
+    carrier.set(key);
+    return true;
+}
+
+} // namespace
+
+void VCS::PreparePatternIndex()
+{
+    if (m_pattern_index_valid
+        && m_pattern_index_width == m_brd->Width()
+        && m_pattern_index_height == m_brd->Height()
+        && m_pattern_index_param.use_local_patterns == m_param->use_local_patterns
+        && m_pattern_index_param.use_pattern_semis == m_param->use_pattern_semis
+        && m_pattern_index_param.use_free_local_patterns == m_param->use_free_local_patterns
+        && m_pattern_index_param.use_non_edge_patterns == m_param->use_non_edge_patterns
+        && m_pattern_index_param.disabled_pattern == m_param->disabled_pattern)
+        return;
+
+    const VCPatternSet& patterns =
+        VCPattern::GetPatterns(m_brd->Width(), m_brd->Height(), m_color);
+    const VCPatternChecks& checks =
+        VCPattern::GetChecks(m_brd->Width(), m_brd->Height(), m_color);
+    std::fill(m_pattern_blocked, m_pattern_blocked + BITSETSIZE, NO_PATTERN);
+    m_pattern_entries.clear();
+    m_pattern_pairs.clear();
+    m_pattern_active.clear();
+    for (auto& entries : m_pattern_anchors)
+        entries.clear();
+    m_pattern_own.reset();
+    m_pattern_opponent.reset();
+    std::map<std::pair<HexPoint, HexPoint>, std::size_t> pairs;
+    const std::size_t count = m_has_pattern_root
+        ? m_root_patterns.size() : patterns.size();
+    m_pattern_entries.reserve(count);
+    m_pattern_active.reserve((count + BITSETSIZE - 1) / BITSETSIZE);
+    for (std::size_t index = 0; index < count; ++index)
+    {
+        const std::size_t i = m_has_pattern_root ? m_root_patterns[index] : index;
+        const VCPatternCheck& check = checks[i];
+        if ((check.local && !m_param->use_local_patterns)
+            || patterns[i].Name() == m_param->disabled_pattern
+            || (!m_param->use_non_edge_patterns
+                && !HexPointUtil::isEdge(check.first)
+                && !HexPointUtil::isEdge(check.second)))
+            continue;
+
+        const std::pair<HexPoint, HexPoint> ends =
+            check.first < check.second ? std::make_pair(check.first, check.second)
+                                       : std::make_pair(check.second, check.first);
+        std::map<std::pair<HexPoint, HexPoint>, std::size_t>::iterator pair =
+            pairs.find(ends);
+        if (pair == pairs.end())
+        {
+            pair = pairs.insert(std::make_pair(ends, m_pattern_pairs.size())).first;
+            m_pattern_pairs.push_back({ends.first, ends.second, NO_PATTERN});
+        }
+        const std::size_t entry = m_pattern_entries.size();
+        if (m_param->use_pattern_semis && check.anchor != INVALID_POINT)
+        {
+            m_pattern_anchors[check.anchor].push_back(entry);
+            if (check.second_anchor != INVALID_POINT)
+                m_pattern_anchors[check.second_anchor].push_back(entry);
+            else
+            {
+                if (m_brd->Const().IsCell(check.first))
+                    m_pattern_anchors[check.first].push_back(entry);
+                if (m_brd->Const().IsCell(check.second))
+                    m_pattern_anchors[check.second].push_back(entry);
+            }
+        }
+        const std::size_t bit = entry % BITSETSIZE;
+        if (bit == 0)
+            m_pattern_active.push_back(EMPTY_BITSET);
+        m_pattern_active.back().set(bit);
+        m_pattern_entries.push_back({i, pair->second, NO_PATTERN});
+    }
+    m_pattern_waiting_for_anchor.assign(m_pattern_active.size(), EMPTY_BITSET);
+    m_pattern_index_width = m_brd->Width();
+    m_pattern_index_height = m_brd->Height();
+    m_pattern_index_param = *m_param;
+    m_pattern_index_valid = true;
+}
+
+inline void VCS::BlockPattern(std::size_t index, std::size_t& head)
+{
+    m_pattern_active[index / BITSETSIZE].reset(index % BITSETSIZE);
+    m_pattern_entries[index].next = head;
+    head = index;
+}
+
+inline void VCS::ReactivatePatterns(std::size_t& head)
+{
+    while (head != NO_PATTERN)
+    {
+        m_pattern_active[head / BITSETSIZE].set(head % BITSETSIZE);
+        head = m_pattern_entries[head].next;
+    }
+}
+
 /** Adds vcs obtained by pre-computed patterns. */
 void VCS::AddPatternVCs()
 {
-    const VCPatternSet& patterns
-    = VCPattern::GetPatterns(m_brd->Width(), m_brd->Height(), m_color);
-    for (std::size_t i=0; i<patterns.size(); ++i)
+    const VCPatternSet& patterns =
+        VCPattern::GetPatterns(m_brd->Width(), m_brd->Height(), m_color);
+    if (patterns.empty())
+        return;
+    const VCPatternChecks& checks =
+        VCPattern::GetChecks(m_brd->Width(), m_brd->Height(), m_color);
+    const bitset_t friendly = m_brd->GetColor(m_color);
+    const bitset_t own = friendly & m_brd->Const().GetCells();
+    const bitset_t opponent = m_brd->GetColor(!m_color) & m_brd->Const().GetCells();
+    PreparePatternIndex();
+
+    // A failed cell test remains valid until that cell changes.
+    // A redundant endpoint pair matters only if its group splits.
+    const bitset_t changed =
+        (own ^ m_pattern_own) | (opponent ^ m_pattern_opponent);
+    for (BitsetIterator p(changed); p; ++p)
+        ReactivatePatterns(m_pattern_blocked[*p]);
+    if (m_param->use_pattern_semis)
+        for (BitsetIterator p(own & changed); p; ++p)
+            for (std::size_t index : m_pattern_anchors[*p])
+            {
+                const std::size_t block = index / BITSETSIZE;
+                const std::size_t bit = index % BITSETSIZE;
+                if (m_pattern_waiting_for_anchor[block].test(bit))
+                {
+                    m_pattern_waiting_for_anchor[block].reset(bit);
+                    m_pattern_active[block].set(bit);
+                }
+            }
+    m_pattern_own = own;
+    m_pattern_opponent = opponent;
+    for (PatternPair& pair : m_pattern_pairs)
+        if (pair.blocked != NO_PATTERN
+            && m_groups->CaptainOf(pair.first) != m_groups->CaptainOf(pair.second))
+            ReactivatePatterns(pair.blocked);
+
+    for (std::size_t block = 0; block < m_pattern_active.size(); ++block)
     {
-        const VCPattern& pat = patterns[i];
-        if (pat.Name() == m_param->disabled_pattern)
-            continue;
-        if (!m_param->use_non_edge_patterns
-            && !HexPointUtil::isEdge(pat.Endpoint(0))
-            && !HexPointUtil::isEdge(pat.Endpoint(1)))
-            continue;
-        if (pat.Matches(m_color, *m_brd))
+        const bitset_t& active = m_pattern_active[block];
+        for (std::size_t bit = active._Find_first(); bit < BITSETSIZE;
+             bit = active._Find_next(bit))
         {
-            bitset_t carrier = pat.NotOpponent() - m_brd->GetColor(m_color);
-            carrier.reset(pat.Endpoint(0));
-            carrier.reset(pat.Endpoint(1));
-
-            HexPoint x = m_groups->CaptainOf(pat.Endpoint(0));
-            HexPoint y = m_groups->CaptainOf(pat.Endpoint(1));
+            const std::size_t index = block * BITSETSIZE + bit;
+            const PatternEntry& entry = m_pattern_entries[index];
+            const VCPatternCheck& check = checks[entry.pattern];
+            if (check.anchor != INVALID_POINT && !own.test(check.anchor))
+            {
+                if (!m_param->use_pattern_semis || opponent.test(check.anchor))
+                {
+                    BlockPattern(index, m_pattern_blocked[check.anchor]);
+                    continue;
+                }
+                // A missing premise needs a friendly interior anchor.
+                const bool anchored = check.second_anchor != INVALID_POINT
+                    ? own.test(check.second_anchor)
+                    : own.test(check.first) || own.test(check.second);
+                if (!anchored)
+                {
+                    m_pattern_active[block].reset(bit);
+                    m_pattern_waiting_for_anchor[block].set(bit);
+                    continue;
+                }
+            }
+            if (check.local && !m_param->use_free_local_patterns)
+            {
+                if (!m_brd->IsColor(check.first, m_color))
+                {
+                    BlockPattern(index, m_pattern_blocked[check.first]);
+                    continue;
+                }
+                if (!m_brd->IsColor(check.second, m_color))
+                {
+                    BlockPattern(index, m_pattern_blocked[check.second]);
+                    continue;
+                }
+            }
+            const HexPoint x = m_groups->CaptainOf(check.first);
+            const HexPoint y = m_groups->CaptainOf(check.second);
             if (x == y)
+            {
+                BlockPattern(index, m_pattern_pairs[entry.pair].blocked);
                 continue;
+            }
+            const VCPattern& pat = patterns[entry.pattern];
+            const bitset_t blocked = (pat.NotOpponent() | pat.MustHave()) & opponent;
+            if (blocked.any())
+            {
+                BlockPattern(index, m_pattern_blocked[blocked._Find_first()]);
+                continue;
+            }
+            bitset_t missing = pat.MustHave();
+            missing -= own;
+            if (missing.any() && !m_param->use_pattern_semis)
+            {
+                BlockPattern(index, m_pattern_blocked[missing._Find_first()]);
+                continue;
+            }
+            if (missing.none())
+            {
+                bitset_t carrier = pat.NotOpponent();
+                carrier -= friendly;
+                carrier.reset(pat.Endpoint(0));
+                carrier.reset(pat.Endpoint(1));
 
-            m_statistics.pattern_attempts++;
-            if (TryAddFull(x, y, carrier))
-                m_statistics.pattern_successes++;
+                m_statistics.pattern_attempts++;
+                if (TryAddFull(x, y, carrier))
+                    m_statistics.pattern_successes++;
+                else
+                {
+                    // Playing the key discharges the semi even if the
+                    // full connection cannot be stored.
+                    OrList* semis = m_semis[x][y];
+                    if (semis)
+                        semis->RemoveSupersetsOf(carrier);
+                }
+            }
+            else
+            {
+                bitset_t carrier;
+                HexPoint key;
+                if (!PatternSemiCarrier(pat, *m_brd, m_color, missing, carrier, key))
+                    continue;
+                m_statistics.pattern_attempts++;
+                if (TryAddSemi(x, y, carrier))
+                    m_statistics.pattern_successes++;
+            }
         }
     }
 }
 
 void VCS::ComputeCapturedSets(const PatternState& patterns)
 {
-    SG_UNUSED(patterns);
+    static const CapturedPatterns captured;
     for (BoardIterator p(m_brd->Const().EdgesAndInterior()); p; ++p)
     {
         m_capturedSet[*p] = EMPTY_BITSET;
         if (m_brd->GetColor(*p) == EMPTY)
         {
             PatternHits hits;
-            patterns.MatchOnCell(m_hash_capturedSetPatterns[m_color],
+            patterns.MatchOnCell(captured.index[m_color],
                                  *p, PatternState::STOP_AT_FIRST_HIT, hits);
             for (std::size_t i = 0; i < hits.size(); ++i)
             {
@@ -546,7 +861,7 @@ void VCS::Build(VCBuilderParam& param,
     AddBaseVCs();
     if (m_param->use_patterns)
         AddPatternVCs();
-    DoSearch();
+    DoSearch(false);
 
     LogFine() << "  " << timer.GetTime() << "s to build vcs.\n";
 }
@@ -554,7 +869,8 @@ void VCS::Build(VCBuilderParam& param,
 void VCS::Build(VCBuilderParam& param,
                 const Groups& oldGroups, const Groups& newGroups,
                 const PatternState& patterns,
-                bitset_t added[BLACK_AND_WHITE], bool use_changelog)
+                bitset_t added[BLACK_AND_WHITE], bool use_changelog,
+                bool restore_adjacencies)
 {
     TestQueuesEmpty();
     SgTimer timer;
@@ -575,6 +891,8 @@ void VCS::Build(VCBuilderParam& param,
         m_statistics = Statistics();
         ComputeCapturedSets(patterns);
         Merge(oldGroups, capturedSet, added);
+        if (restore_adjacencies)
+            AddBaseVCs();
     }
     else
     {
@@ -585,7 +903,7 @@ void VCS::Build(VCBuilderParam& param,
 
     if (m_param->use_patterns)
         AddPatternVCs();
-    DoSearch();
+    DoSearch(param.incremental_builds);
 
     LogFine() << "  " << timer.GetTime() << "s to build vcs.\n";
 }
@@ -627,6 +945,9 @@ void VCS::Merge(const Groups& oldGroups, bitset_t* oldCapturedSet,
     // going to be merged, but we need to kill connections touching
     // the opponent stones before we do so.
     RemoveAllContaining(oldGroups, added[!m_color]);
+    // Opponent moves can destroy carriers but cannot merge friendly groups.
+    if (added[m_color].none())
+        return;
 
     bitset_t merged[BITSETSIZE];
     HexColorSet not_other = HexColorSetUtil::NotColor(!m_color);
@@ -663,9 +984,10 @@ inline void VCS::RemoveAllContaining(const Groups& oldGroups,
     {
         HexPoint xc = x->Captain();
         bool killed = m_groups->GetGroup(xc).Color() == !m_color;
-        for (GroupIterator y(oldGroups, not_other); &*y != &*x; ++y)
+        const bitset_t peers = m_fulls[xc].Entries() | m_semis[xc].Entries();
+        for (BitsetIterator y(peers); y && *y < xc; ++y)
         {
-            HexPoint yc = y->Captain();
+            const HexPoint yc = *y;
             if (killed || m_groups->GetGroup(yc).Color() == !m_color)
             {
                 m_fulls.Delete(xc, yc);
@@ -699,7 +1021,7 @@ inline void VCS::RemoveAllContaining(const Groups& oldGroups,
 inline void VCS::MergeRemoveSelfEnds(bitset_t x_merged)
 {
     for (BitsetIterator x(x_merged); x; ++x)
-        for (BitsetIterator y(x_merged); *y <= *x; ++y)
+        for (BitsetIterator y(x_merged); *y < *x; ++y)
         {
             m_fulls.Delete(*x, *y);
             m_semis.Delete(*x, *y);
@@ -801,9 +1123,6 @@ void VCS::MergeAndShrink(bitset_t* oldCapturedSet, bitset_t added,
     BenzeneAssert(x != y);
     BenzeneAssert((x_merged & y_merged).none());
 
-    if (added.none())
-        return;
-
     AndList* fulls = m_fulls[x][y];
     OrList* semis = m_semis[x][y];
 
@@ -885,14 +1204,28 @@ void VCS::MergeAndShrink(bitset_t* oldCapturedSet, bitset_t added,
     }
 }
 
-void VCS::DoSearch()
+void VCS::DoSearch(bool incremental)
 {
+    bitset_t processedPeers[BITSETSIZE];
+    // Merges can retain processed carriers at the current group captains.
+    if (incremental)
+        for (GroupIterator x(*m_groups, HexColorSetUtil::ColorOrEmpty(m_color));
+             x; ++x)
+        {
+            const HexPoint first = x->Captain();
+            for (BitsetIterator y(m_fulls[first].Entries()); y; ++y)
+                if (*y > first && m_fulls[first][*y]->HasProcessed())
+                {
+                    processedPeers[first].set(*y);
+                    processedPeers[*y].set(first);
+                }
+        }
     while (true)
     {
         if (!m_fulls_and_queue.IsEmpty())
         {
             Full vc = m_fulls_and_queue.Pop();
-            AndFull(vc.x, vc.y, vc.carrier);
+            AndFull(vc.x, vc.y, vc.carrier, processedPeers);
         }
         else if (!m_semis_or_queue.IsEmpty())
         {
@@ -904,113 +1237,31 @@ void VCS::DoSearch()
     }
     TestQueuesEmpty();
     m_fulls_and_queue.Clear();
-    m_semis_or_queue.Clear();;
+    m_semis_or_queue.Clear();
     TestQueuesEmpty();
 }
 
 // And rule stuff
 
-#define FUNC(__name) VCS::VCAnd::Functor##__name()
-#define SWITCHTO(__S) return func.template Apply<__S>(*this)
+namespace {
 
-inline VCS::VCAnd::VCAnd(VCS& vcs, HexPoint x, HexPoint y, bitset_t capturedSet,
-                         bitset_t xz_carrier, CarrierList *zy_list)
-    : vcs(vcs), x(x), y(y), capturedSet(capturedSet),
-      xz_carrier(xz_carrier), zy_iter(*zy_list)
+bool JoinAndCarriers(const bitset_t& left, const bitset_t& right,
+                     const bitset_t& captured, bitset_t& combined)
 {
-    BenzeneAssert(x != y);
-}
-
-template <class Func>
-inline void VCS::VCAnd::Run(Func func)
-{
-    SWITCHTO(InitialState);
-}
-
-template <class S, class Func>
-inline void VCS::VCAnd::SemiRemoveSupersetsOf(bitset_t carrier, Func func)
-{
-    if (!S::semis_initialized)
-    {
-        semis = vcs.m_semis[x][y];
-        if (semis)
-            return SemiRemoveSupersetsOf<typename S::SemisSet>(carrier, func);
-        else
-            return SemiRemoveSupersetsOf<typename S::SemisNull>(carrier, func);
-    }
-    if (!S::semis_null)
-        semis->RemoveSupersetsOf(carrier);
-    SWITCHTO(S);
-}
-
-template <class S, class Func>
-inline void VCS::VCAnd::TryAddFull(bitset_t carrier, Func func)
-{
-    if (!S::fulls_initialized)
-    {
-        fulls = vcs.m_fulls[x][y];
-        if (fulls)
-            return TryAddFull<typename S::FullsSet>(carrier, func);
-        else
-            return TryAddFull<typename S::FullsNull>(carrier, func);
-    }
-    if (S::fulls_null)
-        fulls = vcs.m_fulls.Put(x, y, new AndList(carrier));
-    else if (!fulls->TryAdd(carrier, vcs.m_param->limit_fulls))
-        SWITCHTO(S);
-    vcs.m_fulls_and_queue.Push(Full(x, y, carrier));
-    SemiRemoveSupersetsOf<typename S::FullsSet>(carrier, func);
-}
-
-template <class S, class Func>
-inline void VCS::VCAnd::TryAddSemi(bitset_t carrier, Func func)
-{
-    if (!S::semis_initialized)
-    {
-        semis = vcs.m_semis[x][y];
-        if (semis)
-            return TryAddSemi<typename S::SemisSet>(carrier, func);
-        else
-            return TryAddSemi<typename S::SemisNull>(carrier, func);
-    }
-    if (!S::fulls_initialized)
-    {
-        fulls = vcs.m_fulls[x][y];
-        if (fulls)
-            return TryAddSemi<typename S::FullsSet>(carrier, func);
-        else
-            return TryAddSemi<typename S::FullsNull>(carrier, func);
-    }
-    if (S::semis_null)
-    {
-        vcs.m_statistics.and_semi_attempts++;
-        if (!S::fulls_null)
-        {
-            if (fulls->SupersetOfAny(carrier))
-                SWITCHTO(S);
-        }
-        semis = vcs.m_semis.Put(x, y, new OrList(carrier));
-    }
+    const bitset_t overlap = left & right;
+    if (overlap.none())
+        combined = left | right;
+    else if (BitsetUtil::IsSubsetOf(overlap, captured))
+        combined = left | right | captured;
     else
-    {
-        vcs.m_statistics.and_semi_attempts++;
-        if (!S::fulls_null)
-        {
-            if (fulls->SupersetOfAny(carrier))
-                SWITCHTO(S);
-        }
-        if (!semis->TryAdd(carrier))
-            SWITCHTO(S);
-    }
-
-    if (semis->TryQueue(capturedSet))
-        vcs.m_semis_or_queue.Push(Ends(x, y));
-
-    vcs.m_statistics.and_semi_successes++;
-    SWITCHTO(typename S::SemisSet);
+        return false;
+    return true;
 }
 
-void VCS::AndFull(HexPoint x, HexPoint y, bitset_t carrier)
+} // namespace
+
+void VCS::AndFull(HexPoint x, HexPoint y, const bitset_t& carrier,
+                  bitset_t* processedPeers)
 {
     BenzeneAssert(x == m_groups->CaptainOf(x));
     BenzeneAssert(y == m_groups->CaptainOf(y));
@@ -1020,27 +1271,38 @@ void VCS::AndFull(HexPoint x, HexPoint y, bitset_t carrier)
 
     if (!m_fulls[x][y]->TrySetProcessed(carrier))
         return;
+    // Pair flags survive carrier replacement. Old() checks each partner.
+    processedPeers[x].set(y);
+    processedPeers[y].set(x);
 
     bitset_t xyCapturedSet = m_capturedSet[x] | m_capturedSet[y];
-    AndFull(x, y, carrier, m_brd->GetColor(y), xyCapturedSet);
-    AndFull(y, x, carrier, m_brd->GetColor(x), xyCapturedSet);
+    AndFull(x, y, carrier, m_groups->GetGroup(y).Color(), xyCapturedSet,
+            processedPeers[y]);
+    AndFull(y, x, carrier, m_groups->GetGroup(x).Color(), xyCapturedSet,
+            processedPeers[x]);
 }
 
 inline void VCS::AndFull(HexPoint x, HexPoint z, bitset_t carrier,
-                         HexColor zcolor, bitset_t xzCapturedSet)
+                         HexColor zcolor, const bitset_t& xzCapturedSet,
+                         const bitset_t& processedPeers)
 {
     if (!m_param->and_over_edge && HexPointUtil::isEdge(z))
         return;
+    // An empty carrier dominates every AND result.
+    bitset_t peers = processedPeers;
+    peers -= carrier | m_groups->GetGroup(x).Nbs();
+    peers.reset(x);
     if (zcolor == EMPTY)
-        AndFullEmptyFull(x, z, carrier.set(z), xzCapturedSet);
+        AndFullEmptyFull(x, z, carrier.set(z), xzCapturedSet, peers);
     else
-        AndFullStoneFull(x, z, carrier, xzCapturedSet);
+        AndFullStoneFull(x, z, carrier, xzCapturedSet, peers);
 }
 
-inline void VCS::AndFullEmptyFull(HexPoint x, HexPoint z, bitset_t carrier,
-                                  bitset_t xzCapturedSet)
+inline void VCS::AndFullEmptyFull(HexPoint x, HexPoint z, const bitset_t& carrier,
+                                  const bitset_t& xzCapturedSet,
+                                  const bitset_t& processedPeers)
 {
-    for (BitsetIterator it(m_fulls[z].Entries().reset(x) - carrier); it; ++it)
+    for (BitsetIterator it(processedPeers); it; ++it)
     {
         HexPoint y = *it;
         BenzeneAssert(y == m_groups->CaptainOf(y));
@@ -1051,47 +1313,53 @@ inline void VCS::AndFullEmptyFull(HexPoint x, HexPoint z, bitset_t carrier,
 }
 
 inline void VCS::AndFullEmptyFull(HexPoint x, HexPoint z, HexPoint y,
-                                  bitset_t carrier, bitset_t xyCapturedSet)
+                         const bitset_t& carrier, const bitset_t& xyCapturedSet)
 {
-    AndList* zy_fulls = m_fulls[z][y];
-    BenzeneAssert(zy_fulls);
-    if (!BitsetUtil::IsSubsetOf(zy_fulls->GetIntersection() & carrier,
-        xyCapturedSet))
+    AndList* fulls = m_fulls[x][y];
+    // All extensions contain this carrier. A match at the front
+    // leaves the list order unchanged.
+    if (fulls && fulls->FrontIsSubsetOf(carrier))
         return;
-
-    VCAnd vcAnd(*this, x, y, xyCapturedSet, carrier, zy_fulls);
-    vcAnd.Run(FUNC(FEF));
-}
-
-template <class S>
-inline void VCS::VCAnd::FEF()
-{
-    if (!zy_iter)
+    const AndList* partners = m_fulls[z][y];
+    BenzeneAssert(partners);
+    OrList* semis = m_semis[x][y];
+    auto add = [&](const bitset_t& joined)
+    {
+        ++m_statistics.and_semi_attempts;
+        if (fulls && fulls->SupersetOfAny(joined))
+            return;
+        if (!semis)
+            semis = m_semis.Put(x, y, joined);
+        else if (!semis->TryAdd(joined))
+            return;
+        if (semis->TryQueue(xyCapturedSet))
+            m_semis_or_queue.Push(Ends(x, y));
+        ++m_statistics.and_semi_successes;
+    };
+    if (m_groups->GetGroup(z).Nbs().test(y))
+    {
+        BenzeneAssert(partners->Count() == 1 && partners->GetIntersection().none());
+        add(carrier);
         return;
-    if (!zy_iter.Old())
-        return FEFNext<S>();
-    if (zy_iter.Carrier().test(x))
-        return FEFNext<S>();
-    intersection = xz_carrier & zy_iter.Carrier();
-    if (intersection.none())
-        return TryAddSemi<S>(xz_carrier | zy_iter.Carrier(), FUNC(FEFNext));
-    else if (BitsetUtil::IsSubsetOf(intersection, capturedSet))
-        return TryAddSemi<S>(xz_carrier | zy_iter.Carrier() | capturedSet,
-                             FUNC(FEFNext));
-    FEFNext<S>();
+    }
+    if (!BitsetUtil::IsSubsetOf(partners->GetIntersection() & carrier,
+                               xyCapturedSet))
+        return;
+    for (CarrierList::Iterator it(*partners); it; ++it)
+    {
+        if (!it.Old() || it.Carrier().test(x))
+            continue;
+        bitset_t joined;
+        if (JoinAndCarriers(carrier, it.Carrier(), xyCapturedSet, joined))
+            add(joined);
+    }
 }
 
-template <class S>
-inline void VCS::VCAnd::FEFNext()
+inline void VCS::AndFullStoneFull(HexPoint x, HexPoint z, const bitset_t& carrier,
+                                  const bitset_t& xzCapturedSet,
+                                  const bitset_t& processedPeers)
 {
-    ++zy_iter;
-    FEF<S>();
-}
-
-inline void VCS::AndFullStoneFull(HexPoint x, HexPoint z, bitset_t carrier,
-                                  bitset_t xzCapturedSet)
-{
-    for (BitsetIterator it(m_fulls[z].Entries().reset(x) - carrier); it; ++it)
+    for (BitsetIterator it(processedPeers); it; ++it)
     {
         HexPoint y = *it;
         BenzeneAssert(y == m_groups->CaptainOf(y));
@@ -1102,41 +1370,38 @@ inline void VCS::AndFullStoneFull(HexPoint x, HexPoint z, bitset_t carrier,
 }
 
 inline void VCS::AndFullStoneFull(HexPoint x, HexPoint z, HexPoint y,
-                                  bitset_t carrier, bitset_t xyCapturedSet)
+                         const bitset_t& carrier, const bitset_t& xyCapturedSet)
 {
-    AndList* zy_fulls = m_fulls[z][y];
-    BenzeneAssert(zy_fulls);
-    if (!BitsetUtil::IsSubsetOf(zy_fulls->GetIntersection() & carrier,
-        xyCapturedSet))
+    AndList* fulls = m_fulls[x][y];
+    if (fulls && fulls->FrontIsSubsetOf(carrier))
         return;
-
-    VCAnd vcAnd(*this, x, y, xyCapturedSet, carrier, zy_fulls);
-    vcAnd.Run(FUNC(FSF));
-}
-
-template <class S>
-inline void VCS::VCAnd::FSF()
-{
-    if (!zy_iter)
+    const AndList* partners = m_fulls[z][y];
+    BenzeneAssert(partners);
+    if (m_groups->GetGroup(z).Nbs().test(y))
+    {
+        BenzeneAssert(partners->Count() == 1 && partners->GetIntersection().none());
+        TryAddFull(x, y, carrier);
         return;
-    if (!zy_iter.Old())
-        return FSFNext<S>();
-    if (zy_iter.Carrier().test(x))
-        return FSFNext<S>();
-    intersection = xz_carrier & zy_iter.Carrier();
-    if (intersection.none())
-        return TryAddFull<S>(xz_carrier | zy_iter.Carrier(), FUNC(FSFNext));
-    else if (BitsetUtil::IsSubsetOf(intersection, capturedSet))
-        return TryAddFull<S>(xz_carrier | zy_iter.Carrier() | capturedSet,
-                             FUNC(FSFNext));
-    FSFNext<S>();
-}
-
-template <class S>
-inline void VCS::VCAnd::FSFNext()
-{
-    ++zy_iter;
-    FSF<S>();
+    }
+    if (!BitsetUtil::IsSubsetOf(partners->GetIntersection() & carrier,
+                               xyCapturedSet))
+        return;
+    OrList* semis = m_semis[x][y];
+    for (CarrierList::Iterator it(*partners); it; ++it)
+    {
+        if (!it.Old() || it.Carrier().test(x))
+            continue;
+        bitset_t joined;
+        if (!JoinAndCarriers(carrier, it.Carrier(), xyCapturedSet, joined))
+            continue;
+        if (!fulls)
+            fulls = m_fulls.Put(x, y, joined);
+        else if (!fulls->TryAdd(joined, m_param->limit_fulls))
+            continue;
+        m_fulls_and_queue.Push(Full(x, y, joined));
+        if (semis)
+            semis->RemoveSupersetsOf(joined);
+    }
 }
 
 void VCS::OrSemis(HexPoint x, HexPoint y)
@@ -1158,67 +1423,90 @@ void VCS::OrSemis(HexPoint x, HexPoint y)
     m_statistics.or_attempts += new_fulls.size();
     m_statistics.or_successes += new_fulls.size();
     if (!xy_fulls)
-        xy_fulls = m_fulls.Put(x, y, new AndList());
+        xy_fulls = m_fulls.Put(x, y);
     for (std::vector<bitset_t>::iterator it = new_fulls.begin();
             it != new_fulls.end(); ++it)
         if (xy_fulls->TryAdd(*it, m_param->limit_fulls))
             m_fulls_and_queue.Push(Full(x, y, *it));
 }
 
-vector<bitset_t> benzene::VCOr(CarrierList semis, bitset_t cands,
-                               bitset_t xCapturedSet, bitset_t yCapturedSet)
+vector<bitset_t> benzene::VCOr(const CarrierList& semis, bitset_t cands,
+                               const bitset_t& xCapturedSet,
+                               const bitset_t& yCapturedSet)
 {
     vector<bitset_t> res;
     bitset_t capturedSet;
+    if (cands.none())
+        return res;
+    const bool captures = (xCapturedSet | yCapturedSet).any();
+    if (!captures && semis.Count() == 2)
+    {
+        CarrierList::Iterator first(semis), second(semis);
+        ++second;
+        const bitset_t& left = first.Carrier();
+        const bitset_t& right = second.Carrier();
+        if (left.any() && right.any())
+        {
+            if ((!first.Old() || !second.Old()) && (left & right).none()
+                && !BitsetUtil::IsSubsetOf(cands, left | right))
+                res.push_back(left | right);
+            return res;
+        }
+    }
+    // A semi containing every candidate cannot narrow the intersection
+    // even as the candidate set shrinks.
+    const bitset_t commonNew = semis.GetNewIntersection();
+    if (!captures)
+        cands -= commonNew;
     while (cands.any())
     {
-        semis.RemoveSupersetsOfUnchecked(cands);
-        bitset_t I_new = semis.GetNewIntersection();
-        cands -= I_new;
-        if (cands.none())
-            break;
-
-        bitset_t I_old = semis.GetOldIntersection();
-        bitset_t I = I_new & I_old;
-
-        if (!BitsetUtil::IsSubsetOf(I, capturedSet))
-            capturedSet |= xCapturedSet;
-        if (!BitsetUtil::IsSubsetOf(I, capturedSet))
-            capturedSet |= yCapturedSet;
-        if (!BitsetUtil::IsSubsetOf(I, capturedSet))
-            break;
-
-        cands -= capturedSet;
-        if (cands.none())
-            break;
-
-        size_t a = cands._Find_first();
-
-        bitset_t I2;
-        I2.set();
-
-        for (CarrierList::Iterator i(semis); i; ++i)
-            if (!i.Carrier()[a])
-                I2 &= i.Carrier();
-
-        if (BitsetUtil::IsSubsetOf(I2, capturedSet))
+        if (captures)
         {
-            bitset_t U = capturedSet;
-            I2.set();
+            bitset_t common;
+            common.set();
             for (CarrierList::Iterator i(semis); i; ++i)
-            {
-                if (i.Carrier()[a] || BitsetUtil::IsSubsetOf(I2, i.Carrier()))
-                    continue;
-                I2 &= i.Carrier();
-                U |= i.Carrier();
-                if (BitsetUtil::IsSubsetOf(I2, capturedSet))
-                    break;
-            }
+                if (!BitsetUtil::IsSubsetOf(cands, i.Carrier()))
+                    common &= i.Carrier();
+            cands -= commonNew;
+            if (cands.none())
+                break;
+            if (!BitsetUtil::IsSubsetOf(common, capturedSet))
+                capturedSet |= xCapturedSet;
+            if (!BitsetUtil::IsSubsetOf(common, capturedSet))
+                capturedSet |= yCapturedSet;
+            if (!BitsetUtil::IsSubsetOf(common, capturedSet))
+                break;
+            cands -= capturedSet;
+            if (cands.none())
+                break;
+        }
+
+        const std::size_t a = cands._Find_first();
+        bitset_t I, U = capturedSet;
+        I.set();
+        // Only a smaller intersection changes the greedy union.
+        for (CarrierList::Iterator i(semis); i; ++i)
+        {
+            const bitset_t& carrier = i.Carrier();
+            if (carrier.test(a) || BitsetUtil::IsSubsetOf(I, carrier))
+                continue;
+            I &= carrier;
+            U |= carrier;
+            if (BitsetUtil::IsSubsetOf(I, capturedSet))
+                break;
+        }
+        if (BitsetUtil::IsSubsetOf(I, capturedSet))
+        {
             res.push_back(U);
             cands &= U;
         }
         else
+        {
             cands.reset(a);
+            // For b in I, every semi contains a or b.
+            if (!captures)
+                cands -= I;
+        }
     }
     return res;
 }
@@ -1228,13 +1516,29 @@ inline bool VCS::TryAddFull(HexPoint x, HexPoint y, bitset_t carrier)
     BenzeneAssert(x != y);
     AndList* fulls = m_fulls[x][y];
     if (!fulls)
-        fulls = m_fulls.Put(x, y, new AndList(carrier));
+        fulls = m_fulls.Put(x, y, carrier);
     else if (!fulls->TryAdd(carrier, m_param->limit_fulls))
         return false;
     m_fulls_and_queue.Push(Full(x, y, carrier));
     OrList* semis = m_semis[x][y];
     if (semis)
         semis->RemoveSupersetsOf(carrier);
+    return true;
+}
+
+inline bool VCS::TryAddSemi(HexPoint x, HexPoint y, const bitset_t& carrier)
+{
+    BenzeneAssert(x != y);
+    AndList* fulls = m_fulls[x][y];
+    if (fulls && fulls->SupersetOfAny(carrier))
+        return false;
+    OrList* semis = m_semis[x][y];
+    if (!semis)
+        semis = m_semis.Put(x, y, carrier);
+    else if (!semis->TryAdd(carrier))
+        return false;
+    if (semis->TryQueue(m_capturedSet[x] | m_capturedSet[y]))
+        m_semis_or_queue.Push(Ends(x, y));
     return true;
 }
 
@@ -1336,6 +1640,38 @@ HexPoint VCS::SemiKey(bitset_t carrier, HexPoint x, HexPoint y) const
             }
         }
     }
+    // A pattern's missing premise gives its key without explicit AND parents.
+    if (m_param->use_patterns)
+    {
+        const VCPatternSet& patterns =
+            VCPattern::GetPatterns(m_brd->Width(), m_brd->Height(), m_color);
+        const bitset_t own = m_brd->GetColor(m_color) & m_brd->Const().GetCells();
+        const bitset_t opponent =
+            m_brd->GetColor(!m_color) & m_brd->Const().GetCells();
+        const std::size_t count = m_has_pattern_root
+            ? m_root_patterns.size() : patterns.size();
+        for (std::size_t index = 0; index < count; ++index)
+        {
+            const VCPattern& pat = patterns[m_has_pattern_root
+                ? m_root_patterns[index] : index];
+            if (pat.Name() == m_param->disabled_pattern
+                || (!m_param->use_non_edge_patterns
+                    && !HexPointUtil::isEdge(pat.Endpoint(0))
+                    && !HexPointUtil::isEdge(pat.Endpoint(1)))
+                || (pat.NotOpponent() & opponent).any())
+                continue;
+            const HexPoint a = m_groups->CaptainOf(pat.Endpoint(0));
+            const HexPoint b = m_groups->CaptainOf(pat.Endpoint(1));
+            if (!((a == x && b == y) || (a == y && b == x)))
+                continue;
+            bitset_t patternCarrier;
+            HexPoint key;
+            if (PatternSemiCarrier(pat, *m_brd, m_color, pat.MustHave() - own,
+                                   patternCarrier, key)
+                && BitsetUtil::IsSubsetOf(patternCarrier, carrier))
+                return key;
+        }
+    }
     BenzeneAssert(false /* always should find a key */);
     return INVALID_POINT;
 }
@@ -1343,36 +1679,8 @@ HexPoint VCS::SemiKey(bitset_t carrier, HexPoint x, HexPoint y) const
 HexPoint VCS::SmallestSemiKey() const
 {
     bitset_t carrier;
-    if (!SmallestSemiCarrier(carrier))
-        return INVALID_POINT;
-    bitset_t edgesCapturedSet = m_capturedSet[m_edge1] | m_capturedSet[m_edge2];
-    for (BitsetIterator k(carrier); k; ++k)
-    {
-        bitset_t capturedSet = edgesCapturedSet | m_capturedSet[*k];
-        if (!BitsetUtil::IsSubsetOf(capturedSet, carrier))
-            capturedSet.reset();
-        AndList* fulls1 = m_fulls[m_edge1][*k];
-        if (!fulls1)
-            continue;
-        AndList* fulls2 = m_fulls[m_edge2][*k];
-        if (!fulls2)
-            continue;
-        for (CarrierList::Iterator i(*fulls1); i; ++i)
-        {
-            if (!BitsetUtil::IsSubsetOf(i.Carrier(), carrier))
-                continue;
-            for (CarrierList::Iterator j(*fulls2); j; ++j)
-            {
-                if (!BitsetUtil::IsSubsetOf(j.Carrier(), carrier))
-                    continue;
-                if (BitsetUtil::IsSubsetOf(i.Carrier() & j.Carrier(),
-                                           capturedSet))
-                    return *k;
-            }
-        }
-    }
-    BenzeneAssert(false /* always should find a key */);
-    return INVALID_POINT;
+    return SmallestSemiCarrier(carrier)
+        ? SemiKey(carrier, m_edge1, m_edge2) : INVALID_POINT;
 }
 
 bool VCS::FullExists(HexPoint x, HexPoint y) const
@@ -1448,7 +1756,10 @@ bitset_t VCS::GetSemiNbs(HexPoint x) const
 bitset_t VCS::FullIntersection(HexPoint x, HexPoint y) const
 {
     AndList* fulls = m_fulls[x][y];
-    return fulls ? fulls->GetAllIntersection() : bitset_t().set();
+    // Closure processes all surviving fulls before this query.
+    BenzeneAssert(!fulls
+                  || fulls->GetIntersection() == fulls->GetAllIntersection());
+    return fulls ? fulls->GetIntersection() : bitset_t().set();
 }
 
 bitset_t VCS::FullGreedyUnion(HexPoint x, HexPoint y) const

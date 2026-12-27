@@ -21,9 +21,16 @@ DfsCommands::DfsCommands(Game& game, HexEnvironment& env,
       m_env(env),
       m_solver(solver),
       m_tt(hashTable),
+      m_ttSize(1 << 20), // TT with 2^20 entries
       m_db(db),
       m_positions(positions)
 {
+}
+
+void DfsCommands::EnsureTT()
+{
+    if (!m_tt && m_ttSize > 0)
+        m_tt.reset(new DfsHashTable(m_ttSize));
 }
 
 void DfsCommands::Register(GtpEngine& e)
@@ -112,7 +119,7 @@ void DfsCommands::CmdParamSolver(HtpCommand& cmd)
             << "[string] move_ordering "
             << m_solver.MoveOrdering() << '\n' // FIXME: PRINT NICELY!!
             << "[string] tt_size "
-            << ((m_tt.get() == 0) ? 0 : m_tt->MaxHash()) << '\n'
+            << m_ttSize << '\n'
             << "[string] update_depth "  
             << m_solver.UpdateDepth() << '\n';
     }
@@ -132,6 +139,7 @@ void DfsCommands::CmdParamSolver(HtpCommand& cmd)
 	else if (name == "tt_size")
 	{
 	    int size = cmd.ArgMin<int>(1, 0);
+	    m_ttSize = size;
 	    if (size == 0)
 		m_tt.reset(0);
 	    else
@@ -151,6 +159,7 @@ void DfsCommands::CmdSolveState(HtpCommand& cmd)
 {
     cmd.CheckNuArg(1);
     HexColor color = HtpUtil::ColorArg(cmd, 0);
+    EnsureTT();
     HexBoard& brd = m_env.SyncBoard(m_game.Board());
     HexState state(m_game.Board(), color);
     DfsSolutionSet solution;
@@ -167,7 +176,8 @@ void DfsCommands::CmdSolveState(HtpCommand& cmd)
 void DfsCommands::CmdSolverClearTT(HtpCommand& cmd)
 {
     UNUSED(cmd);
-    m_tt->Clear();
+    if (m_tt)
+        m_tt->Clear();
 }
 
 /** Finds all winning moves in this state by calling 'solve-state'
@@ -178,6 +188,7 @@ void DfsCommands::CmdSolverFindWinning(HtpCommand& cmd)
 {
     cmd.CheckNuArg(1);
     HexColor color = HtpUtil::ColorArg(cmd, 0);
+    EnsureTT();
     HexBoard& brd = m_env.SyncBoard(m_game.Board());
     brd.ComputeAll(color);
     bitset_t consider = (EndgameUtil::IsDeterminedState(brd, color) ?

@@ -1,0 +1,876 @@
+# Local connections to South. E marks the endpoint, B a required Black stone,
+# * a carrier cell and . an unused cell.
+
+name V1i_i13_parent_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * * B *
+. . . * * * B
+. B * . * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_h18_g16_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * B B .
+. . . * * * .
+. B * * * . .
+B * * * * . .
+B * * * * . .
+B * * * * . .
+B B * * * . .
+. B * * * . .
+. B * * * . .
+. B * * * * .
+. B B * * * .
+. . B B * * .
+
+name V1i_i13_e18_f16_connection
+type complete
+height -1
+. . . B * . .
+. . B * * . .
+. . B * B * .
+. E . . * B *
+. . . . * * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_i16_h18_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * * B *
+. . . * * * B
+. B * . . * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_h16_g16_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * B B .
+. . . * . * .
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_m15_h16_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * * B *
+. . . * B * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * . * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_n16_h16_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * * B *
+. . . * B * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * . * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_h18_east_47
+type complete
+height -1
+. . . . . . E
+. . . . * * *
+. * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_g16_east_36
+type complete
+height -1
+. . . . E B
+. . . * * *
+. B * * * .
+B * * * * .
+B * * * * .
+B * * * * .
+B B * * * .
+. B * * * .
+. B * * * .
+. B * * * *
+. B B * * *
+. . B B * *
+
+name V1i_i13_g17_east_53
+type complete
+height -1
+. . . . . E *
+. . . . * * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_g16_east_51
+type complete
+height -1
+. . . . E B .
+. . . * . * .
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_h16_east_m15
+type complete
+height -1
+. . . . . B *
+. . . . E * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * . * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_h16_east_n16
+type complete
+height -1
+. . . . . B *
+. . . . E * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * . * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_g17_east_48
+type complete
+height -1
+. . . . . E *
+. . . . . * B
+. . . . . * *
+. * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_g17_west_6
+type complete
+height -1
+E * . .
+* B * B
+. * * B
+. * B .
+. . B .
+. B . .
+B . . .
+
+name V1i_i13_g16_west_h18
+type complete
+height -1
+. B E * *
+* * * * B
+* * * * B
+* * * B .
+* * * B .
+* * B . .
+* B . . .
+
+name V1i_i13_g16_west_h16
+type complete
+height -1
+. B E * *
+* * * * B
+* * * * B
+* * * B .
+* * * B .
+* * B . .
+* B . . .
+
+name V1i_i13_h16_west_m15
+type complete
+height -1
+. . E * .
+. B * * *
+* * * * B
+* * * * B
+* * * B .
+* * * B .
+* * B . .
+* B . . .
+
+name V1i_i13_h16_west_n16
+type complete
+height -1
+. . E * .
+. B * * *
+* * * * B
+* * * * B
+* * * B .
+* * * B .
+* * B . .
+* B . . .
+
+name V1i_g16_east_37
+type complete
+height -1
+. . . . E B
+. . . * * *
+. * * * * .
+B * * * * .
+B * * * * .
+B * * * * .
+B B * * * .
+. B * * * .
+. B * * * .
+. B * * * *
+. B B * * *
+. . B B * *
+
+name V1i_g17_east_54
+type complete
+height -1
+. . . . . E *
+. . . . * * *
+. * * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_f15_g15_h18_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B . * * *
+. E * B * B *
+. . . * * * B
+. B * . * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_f15_e16_h18_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * B * *
+. . B . * * *
+. E * * * B *
+. . . * * * B
+. B * . * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_f15_g15_g14_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B . * * *
+. E B B * B *
+. . . . * * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_g17_west_17
+type complete
+height -1
+. E * B B
+* * * . B
+* * * * B
+* * * B .
+* * * B .
+* * B . .
+* B . . .
+
+name V1i_i13_f15_g15_g14_e16_h18_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * B * *
+. . B . * * *
+. E . B * B *
+. . . * * * B
+. B * . * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_l15_l17_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * * B *
+. . . * * * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * . * B .
+B B * * * * .
+. B * * * * .
+. B * * * * .
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_h17_i14_h16_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * * B B
+. . . * B . *
+. . . * * * *
+. * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_f15_g15_g14_e16_f16_connection
+type complete
+height -1
+. . . B * . .
+. . B * B . .
+. . B . B . .
+. E . B * B *
+. . . * * * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_g15_east_55
+type complete
+height -1
+. . . E * B *
+. . . * * * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_f15_e16_i16_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * B * *
+. . B . * * *
+. E * * * B .
+. . . * * * .
+. B * * B * *
+B . . * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_i16_east_44
+type complete
+height -1
+. . . . E * *
+. . . * * * B
+. * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_h17_h16_g15_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * B * B B
+. . . * . . *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_f15_e16_d17_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B . B *
+. . B * B * *
+. . B . * * *
+. E * * * B *
+. . . * * * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name VII1d_g23_j21_k20_j20_j22_i22_h24_k21_i25_l22_connection
+type complete
+height -1
+. B E * * * * . .
+B . * B * * * * .
+* * * * * * * * *
+* * * * * * * * *
+. * * * * * * * *
+
+name V1i_i13_f15_e16_h16_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * B * *
+. . B . * * *
+. E * * * B *
+. . . * B * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * . * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_g17_h16_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * * B *
+. . . * B * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * . * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_h16_east_51
+type complete
+height -1
+. . . . E * *
+. * * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * . * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name V1i_i13_g17_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * * B *
+. . . * * * *
+. B * * * * *
+B * * * * * B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name VII1d_g23_j21_k20_j20_j22_i22_h24_k21_k23_j23_i25_j24_j25_l21_k24_counterplay
+type complete
+height -1
+. . . . . . E .
+. . . . . B . .
+. . . . B . . .
+. . . . B * . .
+. . . B * * . .
+. . . B * * . .
+. . B . * B * .
+. . B * * * B *
+. . . . . . * B
+. . . . . . . B
+. . . . . B B .
+. . . . * * * .
+. * * * * * . .
+B * * * * * . .
+B * * * * * . .
+B B * * * * . .
+. B * * * * . .
+. B * * * * . .
+. B * * * * . .
+. B B * * * . .
+. . B * * * . .
+. . B * * * . .
+. . B * * * . .
+. . B B * * . .
+. . . B B . . .
+
+name VII1d_g23_h24_west_10
+type complete
+height -1
+E * * * B
+* B * . B
+. * * B .
+. * * B .
+. * B . .
+. . B . .
+. B . . .
+B . . . .
+
+name VII1d_k23_k24_east_48
+type complete
+height -1
+. . . . . B E
+. . . . * * *
+. * * * * * .
+B * * * * * .
+B * * * * * .
+B B * * * * .
+. B * * * * .
+. B * * * * .
+. B * * * * .
+. B B * * * .
+. . B * * * .
+. . B * * * .
+. . B * * * .
+. . B B * * .
+. . . B B . .
+
+name VII1d_g25_j21_j20_h25_h24_connection
+type complete
+height -1
+. . . . . . . . * B
+. . . . . . * * * E
+. . . . * * * * * *
+. . * * * * * * * .
+. * * * * * * B . .
+* * * * * * . B . .
+
+name VII1d_g25_j21_j20_h22_f23_h25_connection
+type complete
+height -1
+. . . . * E * * * * . .
+. . * B * * * * * * * .
+. B . * . * * * * * * *
+. * * * * * * * * * * *
+* * . B . * * * * * * *
+
+name VII1d_g25_j21_j20_h22_h25_connection
+type complete
+height -1
+. . . . . . . . . . B * * * * . . . . . . . . . .
+. . . . . . . . . B . * * * * * * * * . . . . . .
+. . . . . . . . * E * * * * * * * * * * * * * . .
+. . . . * * * B * * * * * * * * * * * * * * * * .
+. . * * * * * * . * * * * * * * * * * * * * * * *
+. * * * * * * * * * * * * * * * * * * * * * * * *
+* * * * * * . B . * * * * * * * * * * * * * * * *
+
+name VII1d_g25_j21_j20_i24_connection
+type complete
+height -1
+. . . . . . . . * B
+. . . . . . * * * E
+. . . . * * * * * *
+. . * * * * * * * *
+. * * * * * * * B *
+* * * * * * . * * *
+
+name V1i_i13_j17_i18_connection
+type complete
+height -1
+. . . . . B *
+. . . . B * *
+. . . B * * *
+. . . B * * *
+. . B * * * *
+. . B * * * *
+. E * * * B *
+. . . * * * B
+. B * . * * B
+B * * * * . B
+B * * * * * *
+B * * * * * *
+B B * * * * *
+. B * * * * *
+. B * * * * *
+. B * * * * *
+. B B * * * *
+. . B B * * *
+
+name VII1d_g23_j21_j20_h22_h25_connection
+type complete
+height -1
+. . . * E * * * * . .
+. . B * * * * * * * .
+. . * . * * * * * * *
+. * * * * * * * * * *
+* * B . * * * * * * *
+
+name VII1d_g23_j21_j20_connection
+type complete
+height -1
+. . . . . . . . . . B * * * * . . . . . . . . . .
+. . . . . . . . * B . * * * * * * * * . . . . . .
+. . . . . . * * * E * * * * * * * * * * * * * . .
+. . . . * * * * * * * * * * * * * * * * * * * * .
+. . * * * * . * * * * * * * * * * * * * * * * * *
+. * * * * * * * * * * * * * * * * * * * * * * * *
+* * * * * * * * * * * * * * * * * * * * * * * * *
+
+name VII1d_g23_j21_j20_i22_k21_i23_connection
+type complete
+height -1
+. . . . . . . . . . B * * * * . . . . . . . . . .
+. . . . . . . . * B . * * * * * * * * . . . . . .
+. . . . . . * * * E B * * * * * * * * * * * * . .
+. . . . * * * * B . . * * * * * * * * * * * * * .
+. . * * * * . * B * * * * * * * * * * * * * * * *
+. * * * * * * . * * * * * * * * * * * * * * * * *
+* * * * * * * * * * * * * * * * * * * * * * * * *
+
+name VII1d_g23_j21_k21_north_connection
+type complete
+height -1
+. . . . . . . . . . E * * * * . . . . . . . . . .
+. . . . . . . . * * * * * * * * * * * . . . . . .
+. . . . . . * * * B B * * * * * * * * * * * * . .
+. . . . * * * * * . * * * * * * * * * * * * * * .
+. . * * * * . * * * * * * * * * * * * * * * * * *
+. * * * * * * * * * * * * * * * * * * * * * * * *
+* * * * * * * * * * * * * * * * * * * * * * * * *
+
+name VII1d_g23_j21_north_connection
+type complete
+height -1
+. . . . . . . . . . E * * * * . . . . . . . . . .
+. . . . . . . . * * * * * * * * * * * . . . . . .
+. . . . . . * * * B * * * * * * * * * * * * * . .
+. . . . * * * * * * * * * * * * * * * * * * * * .
+. . * * * * . * * * * * * * * * * * * * * * * * *
+. * * * * * * * * * * * * * * * * * * * * * * * *
+* * * * * * * * * * * * * * * * * * * * * * * * *

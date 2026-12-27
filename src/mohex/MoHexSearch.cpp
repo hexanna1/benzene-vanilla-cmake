@@ -119,6 +119,7 @@ void MoHexSearch::LoadPatterns()
 void MoHexSearch::OnStartSearch()
 {
     BenzeneAssert(m_brd);
+    SharedData().StateDataMap();
     // Limit to avoid very long games (no need in Hex)
     int size = m_brd->Width() * m_brd->Height();
     int maxGameLength = size+10;
@@ -170,4 +171,3 @@ std::string MoHexSearch::MoveString(SgMove move) const
 }
 
 //----------------------------------------------------------------------------
-

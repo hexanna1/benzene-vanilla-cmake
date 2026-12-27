@@ -86,6 +86,15 @@ public:
 			bool add_fillin = false,
 		        bool only_around_last_move = false);
 
+    /** Recompute ICE without recording a move. Incremental reuse requires all
+        friendly stones of the previous position to remain friendly. */
+    HexPoint SetPositionAndComputeAll(const StoneBoard& position,
+                                     HexColor color,
+                                     HexPoint last_move = INVALID_POINT,
+                                     bool only_around_last_move = false,
+                                     bool incremental_vcs = false,
+                                     bool* reused_vcs = 0);
+
     HexPoint ComputeInferiorCells(HexColor color_to_move,
 				  HexPoint last_move = INVALID_POINT,
 				  bool only_around_last_move = false);
@@ -216,6 +225,12 @@ private:
 
     VCBuilderParam& m_builder_param;
 
+    bool m_track_vcs;
+    bool m_vcs_source_valid;
+    Groups m_vcs_source_groups;
+    bitset_t m_vcs_source_stones[BLACK_AND_WHITE];
+    VCBuilderParam m_vcs_source_param;
+
     // @}
     
     //-----------------------------------------------------------------------
@@ -229,6 +244,12 @@ private:
 
     void BuildVCs(const Groups& oldGroups, bitset_t added[BLACK_AND_WHITE],
                   bool use_changelog);
+
+    void SaveVCSource();
+
+    HexPoint ComputeAll(HexColor color, HexPoint last_move,
+                        bool add_fillin, bool only_around_last_move,
+                        const Groups* vc_source, bool* reused_vcs);
 
     void RevertVCs();
 

@@ -5,6 +5,7 @@
 #ifndef BITSETMAP_HPP
 #define BITSETMAP_HPP
 
+#include <deque>
 #include "Hex.hpp"
 #include "BenzeneBitset.hpp"
 #include "BitsetIterator.hpp"
@@ -24,9 +25,7 @@ public:
     bitset_t Entries() const;
 
 protected:
-    BitsetMapBase();
     T* At(HexPoint x) const;
-    void ClearEntries();
     void ResetEntries();
 
 private:
@@ -56,18 +55,17 @@ public:
     class Nbs : public BitsetMapBase<T>
     {
     public:
-        void Destroy(HexPoint x);
-        void Reset(HexPoint x);
         using BitsetMapBase<T>::At;
         using BitsetMapBase<T>::Entries;
         using BitsetMapBase<T>::ResetEntries;
     };
 
-    ~BitsetUPairMap();
+    BitsetUPairMap() : m_used(0) { }
     void Reset();
 
     const Nbs& operator[](HexPoint x) const;
-    T* Put(HexPoint x, HexPoint y, T* entry = new T());
+    template <class... Args>
+    T* Put(HexPoint x, HexPoint y, const Args&... args);
     void Delete(HexPoint x, HexPoint y, T* xy_entry);
     void Delete(HexPoint x, HexPoint y);
 
@@ -81,7 +79,7 @@ public:
         {
             TEntry(HexPoint y, const T* t);
             HexPoint y;
-            T* t;
+            T t;
         };
         struct NbsEntry
         {
@@ -94,24 +92,20 @@ public:
 
 private:
     Nbs m_xmap[BITSETSIZE];
+
+    // A deque keeps entry addresses stable as the pool grows.
+    std::deque<T> m_pool;
+    std::size_t m_used;
+    std::vector<T*> m_unused;
+
+    T* Acquire(HexPoint x, HexPoint y);
 };
-
-template <class T>
-inline void BitsetMapBase<T>::ClearEntries()
-{
-    memset(m_entries, 0, sizeof(m_entries));
-}
-
-template <class T>
-inline BitsetMapBase<T>::BitsetMapBase()
-{
-    ClearEntries();
-}
 
 template <class T>
 inline T* BitsetMapBase<T>::At(HexPoint x) const
 {
-    return m_entries[x];
+    // Slots outside m_set may be uninitialized.
+    return m_set.test(x) ? m_entries[x] : nullptr;
 }
 
 template <class T>
@@ -131,7 +125,6 @@ inline T* BitsetMapBase<T>::Put(HexPoint x, T* entry)
 template <class T>
 inline void BitsetMapBase<T>::ResetEntries()
 {
-    ClearEntries();
     m_set.reset();
 }
 
@@ -139,7 +132,6 @@ template <class T>
 inline void BitsetMapBase<T>::Remove(HexPoint x)
 {
     m_set.reset(x);
-    m_entries[x] = 0;
 }
 
 template <class T>
@@ -176,35 +168,12 @@ inline BitsetMap<T>::~BitsetMap()
 }
 
 template <class T>
-inline void BitsetUPairMap<T>::Nbs::Destroy(HexPoint x)
-{
-    for (BitsetIterator i(Entries()); i; ++i)
-    {
-        if (*i > x)
-            break;
-        delete At(*i);
-    }
-}
-
-template <class T>
-inline void BitsetUPairMap<T>::Nbs::Reset(HexPoint x)
-{
-    Destroy(x);
-    ResetEntries();
-}
-
-template <class T>
-inline BitsetUPairMap<T>::~BitsetUPairMap()
-{
-    for (int i = 0; i < BITSETSIZE; i++)
-        m_xmap[i].Destroy(HexPoint(i));
-}
-
-template <class T>
 inline void BitsetUPairMap<T>::Reset()
 {
     for (int i = 0; i < BITSETSIZE; i++)
-        m_xmap[i].Reset(HexPoint(i));
+        m_xmap[i].ResetEntries();
+    m_used = 0;
+    m_unused.clear();
 }
 
 template <class T>
@@ -214,17 +183,38 @@ inline const typename BitsetUPairMap<T>::Nbs& BitsetUPairMap<T>::operator[](HexP
 }
 
 template <class T>
-inline T* BitsetUPairMap<T>::Put(HexPoint x, HexPoint y, T* entry)
+inline T* BitsetUPairMap<T>::Acquire(HexPoint x, HexPoint y)
 {
+    T* entry;
+    if (m_unused.empty())
+    {
+        if (m_used == m_pool.size())
+            m_pool.emplace_back();
+        entry = &m_pool[m_used++];
+    }
+    else
+    {
+        entry = m_unused.back();
+        m_unused.pop_back();
+    }
     m_xmap[x].Put(y, entry);
     m_xmap[y].Put(x, entry);
     return entry;
 }
 
 template <class T>
+template <class... Args>
+inline T* BitsetUPairMap<T>::Put(HexPoint x, HexPoint y, const Args&... args)
+{
+    T* entry = Acquire(x, y);
+    entry->Reset(args...);
+    return entry;
+}
+
+template <class T>
 inline void BitsetUPairMap<T>::Delete(HexPoint x, HexPoint y, T* xy_entry)
 {
-    delete xy_entry;
+    m_unused.push_back(xy_entry);
     m_xmap[x].Remove(y);
     m_xmap[y].Remove(x);
 }
@@ -239,7 +229,7 @@ inline void BitsetUPairMap<T>::Delete(HexPoint x, HexPoint y)
 
 template <class T>
 inline BitsetUPairMap<T>::Backup::TEntry::TEntry(HexPoint y, const T* t)
-    : y(y), t(new T(*t))
+    : y(y), t(*t)
 {
 }
 
@@ -257,10 +247,10 @@ inline void BitsetUPairMap<T>::Backup::Create(BitsetUPairMap& map)
         const Nbs& nbs = map[(HexPoint)x];
         if (nbs.Entries().none())
             continue;
-        NbsEntry entry((HexPoint)x);
-        for (BitsetIterator y(nbs.Entries()); *y <= x; ++y)
-            entry.entries.push_back(TEntry(*y, nbs[*y]));
-        data.push_back(entry);
+        data.emplace_back((HexPoint)x);
+        NbsEntry& entry = data.back();
+        for (BitsetIterator y(nbs.Entries()); y && *y <= x; ++y)
+            entry.entries.emplace_back(*y, nbs[*y]);
     }
 }
 
@@ -272,7 +262,7 @@ inline void BitsetUPairMap<T>::Backup::Restore(BitsetUPairMap& map)
          entry != data.end(); ++entry)
         for (typename std::vector<TEntry>::iterator i = entry->entries.begin();
             i != entry->entries.end(); ++i)
-            map.Put(entry->x, i->y, i->t);
+            *map.Acquire(entry->x, i->y) = std::move(i->t);
 }
 
 //----------------------------------------------------------------------------

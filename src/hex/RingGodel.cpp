@@ -73,7 +73,20 @@ void RingGodel::SetEmpty()
 
 std::size_t RingGodel::Index() const
 {
-    return GetValidGodelData().godel_to_index[m_value];
+    // The empty slice ranks first.
+    const unsigned value = m_value;
+    unsigned sliceMask = 0;
+    std::size_t index = 0;
+    for (int slice = 0; slice < Pattern::NUM_SLICES; ++slice)
+    {
+        const int offset = slice * BITS_PER_SLICE;
+        sliceMask |= 1u << offset;
+        index |= ((value >> (offset + 1)) & 3u) << (slice * 2);
+    }
+    const unsigned occupied = (value >> 1) | (value >> 2);
+    if (((value ^ occupied) & sliceMask) != sliceMask)
+        return std::size_t(-1);
+    return index;
 }
 
 //----------------------------------------------------------------------------
@@ -121,45 +134,22 @@ const std::vector<RingGodel>& RingGodel::ValidGodels()
 }
 
 /** Computes the set of valid godels. This skips godels where a slice
-    is empty and either black or white. Also computes the godel to
-    index vector for fast lookups -- using a map is apparently too
-    slow. */
+    is empty and either black or white. */
 RingGodel::ValidGodelData::ValidGodelData()
 {
-    int num_possible_godels = 1 << (BITS_PER_SLICE * Pattern::NUM_SLICES);
-
-    const GlobalData& data = GetGlobalData();
-    for (int g = 0; g < num_possible_godels; ++g) 
+    const int count = 1 << (2 * Pattern::NUM_SLICES);
+    valid_godel.reserve(count);
+    for (int index = 0; index < count; ++index)
     {
-        bool valid = true;
-        for (int s = 0; valid && s < Pattern::NUM_SLICES; ++s) 
+        int value = 0;
+        for (int slice = 0; slice < Pattern::NUM_SLICES; ++slice)
         {
-            if ((g & data.mask_slice_score[s]) == 0) 
-            {
-                valid = false;
-            }
-            else if (g & data.color_slice_score[EMPTY][s]) 
-            {
-                if ((g & data.color_slice_score[BLACK][s]) || 
-                    (g & data.color_slice_score[WHITE][s]))
-                {
-                    valid = false;
-                }
-            }
+            const int colors = (index >> (slice * 2)) & 3;
+            const int bits = colors ? colors << 1 : Score(EMPTY);
+            value |= AdjustScoreBySlice(bits, slice);
         }
-        if (valid) 
-        {
-            godel_to_index.push_back(valid_godel.size());
-            valid_godel.push_back(g);
-        } 
-        else
-        {
-            godel_to_index.push_back(-1);
-        }
+        valid_godel.emplace_back(value);
     }
-    //LogInfo() << "Possible godels: " << num_possible_godels << '\n';
-    //LogInfo() << "Valid godels: " << valid_godel.size() << '\n';
-    //LogInfo() << "Index: " << godel_to_index.size() << '\n';
 }
 
 //----------------------------------------------------------------------------

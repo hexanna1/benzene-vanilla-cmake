@@ -79,8 +79,8 @@ HexColor DfsSolver::Solve(const HexState& state, HexBoard& brd,
         solution.m_numMoves = data.m_numMoves;
         solution.pv.clear();
         SolverDBUtil::GetVariation(*m_state, positions, solution.pv);
-        solution.proof = ProofUtil::MaximumProofSet(brd, data.m_win ? 
-                                                    toPlay : !toPlay);
+        solution.proof = ProofUtil::MaximumProofSet(state.Position(),
+                                                   win ? toPlay : !toPlay);
     }
     else
     {
@@ -114,7 +114,8 @@ void DfsSolver::StoreState(const DfsData& data, const bitset_t& proof)
             ProofUtil::StoreTranspositions(*m_positions, data, 
                                            *m_state, proof, 
                                            data.m_win ? toPlay : !toPlay);
-        if (param.m_useFlippedStates)
+        if (param.m_useFlippedStates
+            && m_state->Position().Width() == m_state->Position().Height())
             ProofUtil::StoreFlippedStates(*m_positions, data,
                                           *m_state, proof,
                                           data.m_win ? toPlay : !toPlay);
@@ -148,24 +149,20 @@ bool DfsSolver::CheckAbort()
     Data's bestmove field is not specified here.*/
 bool DfsSolver::HandleTerminalNode(DfsData& data, bitset_t& proof) const
 {
-    std::size_t numstones = m_state->Position().NumStones();
-    if (EndgameUtil::IsWonGame(*m_workBrd, m_state->ToPlay(), proof)) 
-    {
-        data.m_win = true;
-        data.m_numMoves = 0;
-        data.m_numStates = 1;
-        m_histogram.terminal[numstones]++;
-        return true;
-    } 
-    else if (EndgameUtil::IsLostGame(*m_workBrd, m_state->ToPlay(), proof)) 
-    {
-        data.m_win = false;
-        data.m_numMoves = 0;
-        data.m_numStates = 1;
-        m_histogram.terminal[numstones]++;
-        return true;
-    } 
-    return false;
+    const HexColor color = m_state->ToPlay();
+    data.m_win = EndgameUtil::IsWonGame(*m_workBrd, color, proof);
+    if (!data.m_win && !EndgameUtil::IsLostGame(*m_workBrd, color, proof))
+        return false;
+
+    // Inferred stones may depend on cells outside the connection carrier.
+    const StoneBoard& actual = m_state->Position();
+    if (m_workBrd->GetPosition().GetEmpty() != actual.GetEmpty())
+        proof = ProofUtil::MaximumProofSet(actual, data.m_win ? color : !color);
+
+    data.m_numMoves = 0;
+    data.m_numStates = 1;
+    m_histogram.terminal[actual.NumStones()]++;
+    return true;
 }
 
 /** Returns true if current data is a terminal node (win/loss), or a
@@ -174,13 +171,12 @@ bool DfsSolver::HandleLeafNode(DfsData& data, bitset_t& proof) const
 {
     if (HandleTerminalNode(data, proof))
         return true;
-    if (CheckTransposition(data))
-    {
-        HexColor color = m_state->ToPlay();
-        proof = ProofUtil::MaximumProofSet(*m_workBrd, 
-                                           data.m_win ? color : !color);
-    }
-    return false;
+    if (!CheckTransposition(data))
+        return false;
+    const HexColor color = m_state->ToPlay();
+    proof = ProofUtil::MaximumProofSet(m_state->Position(),
+                                       data.m_win ? color : !color);
+    return true;
 }
 
 //----------------------------------------------------------------------------
@@ -456,8 +452,12 @@ void DfsSolver::HandleProof(const PointSequence& variation,
     HexColor color = m_state->ToPlay();
     HexColor winner = (winning_state) ? color : !color;
     HexColor loser = !winner;
+    const StoneBoard& actual = m_state->Position();
+    // A loss can rely on inferred stones to rule out unsearched replies.
+    if (!winning_state && m_workBrd->GetPosition().GetEmpty() != actual.GetEmpty())
+        solution.proof = ProofUtil::MaximumProofSet(actual, winner);
     // Verify loser's stones do not intersect proof
-    if ((m_workBrd->GetPosition().GetColor(loser) & solution.proof).any()) 
+    if ((actual.GetColor(loser) & solution.proof).any())
         throw BenzeneException()
             << "DfsSolver::HandleProof:\n"
             << color << " to play.\n"
@@ -470,8 +470,7 @@ void DfsSolver::HandleProof(const PointSequence& variation,
     bitset_t old_proof = solution.proof;
     if (m_shrink_proofs) 
     {
-        ProofUtil::ShrinkProof(solution.proof, m_state->Position(), loser, 
-                               m_workBrd->ICE());
+        ProofUtil::ShrinkProof(solution.proof, actual, loser, m_workBrd->ICE());
 	
         bitset_t pruned;
         pruned  = BoardUtil::ReachableOnBitset(m_workBrd->Const(), 
@@ -585,7 +584,7 @@ bool DfsSolver::OrderMoves(bitset_t& mustplay, DfsSolutionSet& solution,
 		
 		// This state plus the child winning state (which is a leaf).
 		solution.stats.minimal_explored = 2;
-                solution.proof = ProofUtil::MaximumProofSet(*m_workBrd, color);
+                solution.proof = ProofUtil::MaximumProofSet(m_state->Position(), color);
 		solution.m_numMoves = data.m_numMoves + 1;
                 solution.SetPV(*it);
 	    } 
@@ -599,7 +598,7 @@ bool DfsSolver::OrderMoves(bitset_t& mustplay, DfsSolutionSet& solution,
                     solution.SetPV(*it);
 		}
 		// Will prune the mustplay later on with the proof
-                bitset_t proof = ProofUtil::MaximumProofSet(*m_workBrd, !color);
+                bitset_t proof = ProofUtil::MaximumProofSet(m_state->Position(), !color);
 		proof_intersection &= proof;
 		proof_union |= proof;
 	    }

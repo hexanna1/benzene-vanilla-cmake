@@ -146,10 +146,10 @@ struct _Base_bitset
     bool
     _M_is_subset_of(const _Base_bitset<_Nw>& __x) const
     {
+        _WordT missing = 0;
         for (size_t __i = 0; __i < _Nw; ++__i)
-            if (_M_w[__i] & ~__x._M_w[__i])
-                return false;
-        return true;
+            missing |= _M_w[__i] & ~__x._M_w[__i];
+        return !missing;
     }
 
     bool

@@ -7,6 +7,8 @@
 
 #include <string>
 
+#include <boost/container/small_vector.hpp>
+
 #include "SgSystem.h"
 #include "SgStatistics.h"
 #include "Groups.hpp"
@@ -28,6 +30,14 @@ struct VCBuilderParam
 
     /** Whether to augment VC set with pre-computed VC patterns. */
     bool use_patterns;
+
+    bool use_local_patterns;
+
+    /** Seed a semi with one missing premise and a friendly anchor. */
+    bool use_pattern_semis;
+
+    /** Allow local patterns before their endpoints are friendly. */
+    bool use_free_local_patterns;
 
     /** Whether to use pre-computed patterns between two non-edge
      *        cells. These can cause an explosion in the number of
@@ -66,11 +76,13 @@ private:
     struct Elem
     {
         Elem() { }
-        Elem(bitset_t carrier) : carrier(carrier), old(false) { }
+        Elem(const bitset_t& carrier) : carrier(carrier), old(false) { }
         bitset_t carrier;
         bool old;
     };
-    mutable std::vector<Elem> m_list;
+    // Most endpoint pairs need only a few carriers.
+    using Storage = boost::container::small_vector<Elem, 2>;
+    mutable Storage m_list;
 
 public:
     /** Iterates over a CarrierList. */
@@ -81,7 +93,7 @@ public:
         explicit Iterator(const CarrierList& lst);
 
         /** Returns current carrier. */
-        bitset_t Carrier() const;
+        const bitset_t& Carrier() const;
 
         /** Returns whether carrier is marked old */
         bool Old() const;
@@ -93,14 +105,16 @@ public:
         bool boolean_test() const;
 
     private:
-        const std::vector<Elem>& m_lst;
+        const Storage& m_lst;
         std::size_t m_index;
     };
 
     friend class Iterator;
 
     bitset_t GetGreedyUnion() const;
-    bool SupersetOfAny(bitset_t carrier) const;
+    bool SupersetOfAny(const bitset_t& carrier) const;
+    /** Test the first carrier without changing move-to-front order. */
+    bool FrontIsSubsetOf(const bitset_t& carrier) const;
     bool RemoveSupersetsOfCheckAnyRemoved(const CarrierList& filter);
     bitset_t GetAllIntersection() const;
     bitset_t GetOldIntersection() const;
@@ -109,18 +123,17 @@ public:
     size_t RemoveAllContaining(bitset_t set);
     size_t RemoveAllContaining(bitset_t set, std::vector<bitset_t>& removed);
 
-    void RemoveSupersetsOfUnchecked(bitset_t carrier);
-
 protected:
     CarrierList(bitset_t carrier);
     CarrierList(const std::vector<bitset_t>& carriers_list);
 
-    void AddNew(bitset_t carrier);
+    void AddNew(const bitset_t& carrier);
+    bool TryAddMinimal(const bitset_t& carrier);
 
     bool RemoveSupersetsOfCheckOldRemoved(bitset_t carrier);
     bool RemoveSupersetsOfCheckAnyRemoved(bitset_t carrier);
 
-    bool TrySetOld(bitset_t carrier) const;
+    bool TrySetOld(const bitset_t& carrier) const;
 
     void MarkAllOld();
     void MarkAllNew();
@@ -128,6 +141,7 @@ protected:
     void Clear();
 
 private:
+    void MoveToFront(std::size_t i) const;
     template <bool check_old>
     bool RemoveSupersetsOf(bitset_t carrier);
     template <bool store_removed>
@@ -142,7 +156,7 @@ inline CarrierList::Iterator::Iterator(const CarrierList& lst)
 {
 }
 
-inline bitset_t CarrierList::Iterator::Carrier() const
+inline const bitset_t& CarrierList::Iterator::Carrier() const
 {
     return m_lst[m_index].carrier;
 }
@@ -187,6 +201,9 @@ public:
     /** Copy constructor. */
     VCS(const VCS& other);
 
+    /** All subsequent positions must descend from this root. */
+    void SetPatternRoot(const StoneBoard& root);
+
     /** Computes connections from scratch. */
     void Build(VCBuilderParam& param,
                const Groups& groups, const PatternState& patterns);
@@ -195,11 +212,14 @@ public:
      *        existing vc data is valid for oldGroups. Breaks all connections
      *        whose carrier contains a new stone unless a 1-connection of
      *        player color and p is the key; these are upgraded to
-     *        0-connections for player p. */
+     *        0-connections for player p. restore_adjacencies allows old
+     *        opponent cells to have vacated while all old friendly stones
+     *        remain. */
     void Build(VCBuilderParam& param,
                const Groups& oldGroups, const Groups& newGroups,
                const PatternState& patterns,
-               bitset_t added[BLACK_AND_WHITE], bool use_changelog);
+               bitset_t added[BLACK_AND_WHITE], bool use_changelog,
+               bool restore_adjacencies = false);
 
     /** Reverts last incremental build. */
     void Revert();
@@ -373,11 +393,13 @@ private:
     {
     public:
         AndList();
-        AndList(bitset_t carrier);
         AndList(const std::vector<bitset_t>& carriers_list);
+        void Reset();
+        void Reset(const bitset_t& carrier);
         bool TryAdd(bitset_t carrier, bool limit);
         void Add(bitset_t carrier);
         bitset_t GetIntersection() const;
+        bool HasProcessed() const;
         bool RemoveSupersetsOf(bitset_t carrier);
 
         bool TrySetProcessed(bitset_t carrier);
@@ -391,8 +413,9 @@ private:
     {
     public:
         OrList();
-        OrList(bitset_t carrier);
         OrList(const CarrierList& carrier_list, bitset_t intersection);
+        void Reset();
+        void Reset(const bitset_t& carrier);
 
         bool TryAdd(bitset_t carrier);
         bool TryAdd(bitset_t carrier, const CarrierList& filter);
@@ -408,9 +431,6 @@ private:
         void MarkAllUnprocessed();
         void CalcIntersection();
 
-    protected:
-        void Clear();
-
     private:
         bitset_t m_intersection;
         bool m_queued;
@@ -425,18 +445,40 @@ private:
     const StoneBoard* m_brd;
     HexColor m_color;
     HexPoint m_edge1, m_edge2;
+    bool m_has_pattern_root;
+    std::vector<std::size_t> m_root_patterns;
+    bool m_pattern_index_valid;
+    int m_pattern_index_width, m_pattern_index_height;
+    VCBuilderParam m_pattern_index_param;
+    // A pattern missing an anchor can wake on any eligible cell.
+    struct PatternEntry
+    {
+        std::size_t pattern, pair, next;
+    };
+    struct PatternPair
+    {
+        HexPoint first, second;
+        std::size_t blocked;
+    };
+    std::vector<PatternEntry> m_pattern_entries;
+    std::vector<PatternPair> m_pattern_pairs;
+    std::vector<bitset_t> m_pattern_active;
+    std::vector<bitset_t> m_pattern_waiting_for_anchor;
+    std::vector<std::size_t> m_pattern_anchors[BITSETSIZE];
+    std::size_t m_pattern_blocked[BITSETSIZE];
+    bitset_t m_pattern_own, m_pattern_opponent;
     const Groups* m_groups;
 
     VCBuilderParam *m_param;
     Statistics m_statistics;
 
     bitset_t m_capturedSet[BITSETSIZE];
-    PatternSet m_capturedSetPatterns[BLACK_AND_WHITE];
-    HashedPatternSet m_hash_capturedSetPatterns[BLACK_AND_WHITE];
 
-    void LoadCapturedSetPatterns();
     void ComputeCapturedSets(const PatternState& patterns);
     void AddBaseVCs();
+    void PreparePatternIndex();
+    void BlockPattern(std::size_t index, std::size_t& head);
+    void ReactivatePatterns(std::size_t& head);
     void AddPatternVCs();
 
     /** Clears connections and statistics for the from scratch build. */
@@ -444,93 +486,35 @@ private:
 
     void TestQueuesEmpty();
 
-    void DoSearch();
+    void DoSearch(bool incremental);
 
     /** And rule staff */
     // @{
 
-    struct VCAnd
-    {
-
-    #define VCAND_DEFFUNC(__name)\
-        template <class S>\
-        void __name();\
-        struct Functor##__name\
-        {\
-            template <class S>\
-            void Apply(VCS::VCAnd& do_and)\
-            {\
-                do_and.__name<S>();\
-            }\
-        };
-        enum Pointer { P_NONE, P_NULL, P_SET };
-
-        template <Pointer fulls_p, Pointer semis_p>
-        struct State
-        {
-            static const bool fulls_initialized = fulls_p != P_NONE;
-            static const bool fulls_null = fulls_p != P_SET;
-            static const bool semis_initialized = semis_p != P_NONE;
-            static const bool semis_null = semis_p != P_SET;
-            typedef State<P_SET, semis_p> FullsSet;
-            typedef State<P_NULL, semis_p> FullsNull;
-            typedef State<fulls_p, P_SET> SemisSet;
-            typedef State<fulls_p, P_NULL> SemisNull;
-        };
-
-        typedef State<P_NONE, P_NONE> InitialState;
-
-        VCS& vcs;
-        HexPoint x;
-        HexPoint y;
-        bitset_t capturedSet;
-        AndList* fulls;
-        OrList* semis;
-        bitset_t xz_carrier;
-        bitset_t intersection;
-        CarrierList::Iterator zy_iter;
-
-        VCAnd(VCS& vcs, HexPoint x, HexPoint y, bitset_t capturedSet,
-              bitset_t xz_carrier, CarrierList *zy_list);
-
-        template <class Func>
-        void Run(Func func);
-
-        template <class S, class Func>
-        void SemiRemoveSupersetsOf(bitset_t carrier, Func func);
-
-        template <class S, class Func>
-        void TryAddFull(bitset_t carrier, Func func);
-
-        template <class S, class Func>
-        void TryAddSemi(bitset_t carrier, Func func);
-
-        VCAND_DEFFUNC(FEF)
-        VCAND_DEFFUNC(FEFNext)
-
-        VCAND_DEFFUNC(FSF)
-        VCAND_DEFFUNC(FSFNext)
-    };
-
-    void AndFull(HexPoint x, HexPoint y, bitset_t carrier);
+    void AndFull(HexPoint x, HexPoint y, const bitset_t& carrier,
+                 bitset_t* processedPeers);
     void AndFull(HexPoint x, HexPoint z, bitset_t carrier,
-                 HexColor zcolor, bitset_t xzCapturedSet);
+                 HexColor zcolor, const bitset_t& xzCapturedSet,
+                 const bitset_t& processedPeers);
 
-    void AndFullEmptyFull(HexPoint x, HexPoint z, bitset_t carrier,
-                          bitset_t xzCapturedSet);
-    void AndFullEmptyFull(HexPoint x, HexPoint z, HexPoint y, bitset_t carrier,
-                          bitset_t xyCapturedSet);
+    void AndFullEmptyFull(HexPoint x, HexPoint z, const bitset_t& carrier,
+                          const bitset_t& xzCapturedSet,
+                          const bitset_t& processedPeers);
+    void AndFullEmptyFull(HexPoint x, HexPoint z, HexPoint y,
+                          const bitset_t& carrier, const bitset_t& xyCapturedSet);
 
-    void AndFullStoneFull(HexPoint x, HexPoint z, bitset_t carrier,
-                          bitset_t xzCapturedSet);
+    void AndFullStoneFull(HexPoint x, HexPoint z, const bitset_t& carrier,
+                          const bitset_t& xzCapturedSet,
+                          const bitset_t& processedPeers);
     void AndFullStoneFull(HexPoint x, HexPoint z, HexPoint y,
-                          bitset_t carrier, bitset_t xyCapturedSet);
+                          const bitset_t& carrier, const bitset_t& xyCapturedSet);
 
     // @}
 
     void OrSemis(HexPoint x, HexPoint y);
 
     bool TryAddFull(HexPoint x, HexPoint y, bitset_t carrier);
+    bool TryAddSemi(HexPoint x, HexPoint y, const bitset_t& carrier);
 
     /** Incremental build staff */
     // @{

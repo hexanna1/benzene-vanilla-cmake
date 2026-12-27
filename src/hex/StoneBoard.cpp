@@ -107,7 +107,7 @@ void StoneBoard::AddColor(HexColor color, const bitset_t& b)
 // @todo implement a better one, the ideal would be a small neural net.
 HexColor StoneBoard::PickColor(HexColor color_tb, HexPoint cell)
 {
-    int black_supp;
+    int black_supp = 0;
     for (BoardIterator n = m_const->Nbs(cell); n; ++n)
     {
         if (IsBlack(*n)) 

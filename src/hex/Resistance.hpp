@@ -90,9 +90,7 @@ public:
 
     //---------------------------------------------------------------------- 
 
-    /** Computes the evaluation for the given boardstate; uses
-        ResistanceUtil::AddAdjacencies() to compute the
-        conductance graphs for this board. */
+    /** Computes the evaluation for the given boardstate. */
     void Evaluate(const HexBoard& brd);
 
     /** Computes the evaluation for the given boardstate with the given
@@ -132,8 +130,9 @@ public:
 
 private:
     /** Compute the evaluation for a single color. */
+    template<class Connections>
     void ComputeScores(HexColor color, const Groups& brd,
-                       const AdjacencyGraph& graph, 
+                       const Connections& connections,
                        const ConductanceValues& values, 
                        HexEval* out);
 

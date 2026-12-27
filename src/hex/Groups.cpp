@@ -55,14 +55,20 @@ void GroupBuilder::Build(const StoneBoard& brd, Groups& groups)
         visited |= members;
         for (BitsetIterator m(members); m; ++m)
             groups.m_group_index[*m] = groups.m_groups.size();
-        groups.m_groups.push_back(Group(&groups, color, *p, members, nbs));
+        groups.m_groups.push_back(Group(color, *p, members, nbs));
     }
-    for (std::size_t i = 0; i < groups.m_groups.size(); ++i)
+    for (Group& group : groups.m_groups)
     {
-        Group& g = groups.m_groups[i];
-        g.m_nbs = groups.CaptainizeBitset(g.m_nbs);
-        for (BitsetIterator p(g.m_nbs); p; ++p)
-            g.m_nbs_index.push_back(groups.m_group_index[*p]);
+        auto& byColor = group.m_nbs_colorset;
+        for (BitsetIterator p(byColor[ALL_COLORS]); p; ++p)
+        {
+            const Group& neighbor = groups.GetGroup(*p);
+            byColor[HexColorSetUtil::Only(neighbor.Color())].set(neighbor.Captain());
+        }
+        byColor[NOT_BLACK] = byColor[WHITE_ONLY] | byColor[EMPTY_ONLY];
+        byColor[NOT_WHITE] = byColor[BLACK_ONLY] | byColor[EMPTY_ONLY];
+        byColor[NOT_EMPTY] = byColor[BLACK_ONLY] | byColor[WHITE_ONLY];
+        byColor[ALL_COLORS] = byColor[NOT_EMPTY] | byColor[EMPTY_ONLY];
     }
 }
 
@@ -112,29 +118,5 @@ bitset_t Groups::CaptainizeBitset(bitset_t locations) const
 }
 
 //----------------------------------------------------------------------------
-
-const bitset_t& Group::Nbs(HexColorSet colorset) const
-{
-    if (!m_colorsets_computed)
-    {
-        ComputeColorsetNbs();
-        m_colorsets_computed = true;
-    }
-    return m_nbs_colorset[colorset];
-}
-
-void Group::ComputeColorsetNbs() const
-{
-    for (int cs = 0; cs < NUM_COLOR_SETS; ++cs) 
-    {
-        HexColorSet colorset = static_cast<HexColorSet>(cs);
-        for (std::size_t i = 0; i < m_nbs_index.size(); ++i)
-        {
-            const Group* nb = &m_groups->m_groups[m_nbs_index[i]];
-            if (HexColorSetUtil::InSet(nb->Color(), colorset))
-                m_nbs_colorset[colorset].set(nb->Captain());
-        }
-    }
-}
 
 //----------------------------------------------------------------------------

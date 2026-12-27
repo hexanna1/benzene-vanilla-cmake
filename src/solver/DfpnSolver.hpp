@@ -17,6 +17,8 @@
 #include "Game.hpp"
 #include "StateDB.hpp"
 #include "SolverDB.hpp"
+#include "LocalDecomposition.hpp"
+#include "LocalWiring.hpp"
 
 #include <atomic>
 #include <limits>
@@ -194,13 +196,18 @@ struct alignas(128) DfpnThreadFlag
 struct alignas(128) DfpnThreadStatistics
 {
     DfpnThreadStatistics()
-        : terminal(0), midCalls(0), vcBuilds(0), wastedWork(0)
+        : terminal(0), midCalls(0), vcBuilds(0), vcReuses(0), wastedWork(0),
+          proofPruned(0), proofChecks(0), proofHits(0)
     { }
 
     size_t terminal;
     std::atomic<size_t> midCalls;
     size_t vcBuilds;
+    size_t vcReuses;
     size_t wastedWork;
+    size_t proofPruned;
+    size_t proofChecks;
+    size_t proofHits;
 };
 
 /** Hash table for virtual bounds.
@@ -252,7 +259,7 @@ public:
 
     template <class T>
     const DfpnBounds GetBounds(size_t i,
-			       const std::vector<T> childrenBounds) const; 
+                               const std::vector<T>& childrenBounds) const;
 
 private:
     friend class DfpnData;
@@ -300,7 +307,13 @@ public:
 
     bitset_t m_fillin[BLACK_AND_WHITE];
 
-    // When the node is created, a search for a reverser is performed.
+    /** With the same player to move, granting every vacancy outside this set
+        to the loser preserves the result. Until solved, m_proof may hold an
+        unverified opponent semi with m_hasProof false. */
+    bitset_t m_proof;
+    bool m_hasProof;
+
+    // When the node is created, the ICE pass looks for a reverser.
     // If none is founds, then m_reversible = INVALID_POINT, and m_reverser
     // and m_reversibleBounds are unused.
     // If one is founds, then m_reversible is the last move, m_reverser is
@@ -315,6 +328,7 @@ public:
 
     // This is also used for claims from a SGF: in a state, it is assumed
     // that one move is winning, so it reverses everything.
+    // Strategy hints can make the same claim.
     // In this case, m_reversible = ALL, which is interpreted as
     // "any move", and only the reverser is searched (but if is is found
     // losing then the search is performed normally among the rest, after
@@ -379,7 +393,12 @@ private:
 
 
 inline DfpnData::DfpnData()
-    : m_work(0),
+    : m_bestMove(INVALID_POINT),
+      m_hasProof(false),
+      m_reversible(INVALID_POINT),
+      m_reverser(INVALID_POINT),
+      m_work(0),
+      m_evaluationScore(0.0),
       m_isValid(false)
 {
 }     
@@ -429,6 +448,8 @@ inline bool DfpnData::ClaimedWin() const
 
 inline bool DfpnData::IsBetterThan(const DfpnData& data) const
 {
+    if (m_bounds.IsSolved() != data.m_bounds.IsSolved())
+        return m_bounds.IsSolved();
     return m_work > data.m_work;
 }
 
@@ -584,6 +605,23 @@ public:
                          DfpnStates& positions, PointSequence& pv,
                          const DfpnBounds& maxBounds);
 
+    LocalDecomposition::Result ProveDecomposition(
+        const HexState& state, DfpnStates& positions, HexColor winner,
+        const std::vector<LocalDecomposition::Contract>& contracts,
+        size_t nodeBudgetPerContract, const std::string& excludedPattern,
+        bool useLocalPatterns = true);
+
+    LocalDecomposition::Result ProveWiredDecomposition(
+        const HexState& state, HexBoard& board, DfpnStates& positions,
+        HexColor winner, const std::vector<LocalWiring::Contract>& contracts,
+        double secondsPerContract);
+
+    bool PromoteSolvedChild(const HexState& state, DfpnStates& positions,
+                            HexPoint move);
+
+    bool DeferPair(const HexState& state, DfpnStates& positions,
+                   HexPoint attack, HexPoint reply);
+
     /** Does backup of db. */
     void DbDump(DfpnStates& positions);
 
@@ -674,9 +712,29 @@ public:
     /** See ThreadWork() */
     void SetThreadWork(size_t threadWork);
 
+    /** Work limit per strategy probe. Zero disables probing. */
+    size_t StrategyProbe() const { return m_strategyProbe; }
+    void SetStrategyProbe(size_t work) { m_strategyProbe = work; }
+
+    bool UseProofSets() const;
+    void SetUseProofSets(bool enable);
+    bool CachePatternSemis() const { return m_cachePatternSemis; }
+    void SetCachePatternSemis(bool enable) { m_cachePatternSemis = enable; }
+
+    bool IncrementalVcs() const { return m_incrementalVcs; }
+    void SetIncrementalVcs(bool enable) { m_incrementalVcs = enable; }
+
+    /** Support cache capacity per board geometry. Zero disables reuse. */
+    size_t ProofReuseCapacity() const;
+    void SetProofReuseCapacity(size_t capacity);
+    void ClearProofReuse();
+
     /** Preferred move order for a state. Unlisted moves retain the solver's
         normal ordering. */
     void SetMoveOrder(const HexState& state, const PointSequence& moves);
+
+    /** The shortlist selects a claim without restricting legal moves. */
+    void SetStrategy(const HexState& state, const PointSequence& moves);
 
     /** Name of backup file for db. */
     std::string DbBakFilename() const;
@@ -775,14 +833,21 @@ private:
 
     boost::thread_specific_ptr<HexState> m_state;
     boost::thread_specific_ptr<HexBoard> m_workBoard;
+    boost::thread_specific_ptr<HexBoard> m_proofBoard;
     boost::thread_specific_ptr<DfpnHistory> m_history;
     boost::thread_specific_ptr<int> m_thread_id;
+    struct PatternProofIndex
+    {
+        std::vector<std::size_t> colors[BLACK_AND_WHITE];
+    };
+    boost::thread_specific_ptr<PatternProofIndex> m_patternProofIndex;
     DfpnThreadFlag m_thread_path_solved[DFPN_MAX_THREADS];
 
     boost::mutex m_topmid_mutex;
     boost::mutex m_abort_mutex;
     boost::mutex m_listeners_mutex;
     boost::mutex m_backup_mutex;
+    boost::mutex m_proofReuseMutex;
     boost::condition_variable m_nothingToSearch_cond;
     boost::shared_mutex m_tt_mutex;
 
@@ -817,8 +882,32 @@ private:
     /** See ThreadWork() */
     size_t m_threadWork;
 
+    size_t m_strategyProbe;
+
+    bool m_useProofSets;
+    bool m_cachePatternSemis;
+    bool m_incrementalVcs;
+
+    struct ProofReuseEntry
+    {
+        HexColor winner;
+        bool needsMove;
+        bitset_t required;
+        bitset_t support;
+
+        enum Match { NONE, FIRST, SECOND };
+        Match Applies(const StoneBoard& board, HexPoint& opening) const;
+    };
+
+    size_t m_proofReuseCapacity;
+    size_t m_proofReuseNext;
+    int m_proofReuseWidth;
+    int m_proofReuseHeight;
+    std::vector<ProofReuseEntry> m_proofReuse;
+
     /** See SetMoveOrder(). */
     std::map<SgHashCode, PointSequence> m_moveOrder;
+    std::map<SgHashCode, PointSequence> m_strategies;
 
     /** See DbBakFilename() */
     std::string m_db_bak_filename;
@@ -900,8 +989,24 @@ private:
                DfpnData& data);
 
     size_t CreateData(DfpnData& data, const DfpnData& parentData);
+    size_t ProbeStrategy(DfpnData& data, size_t budget);
+
+    void PreparePatternProofIndex(const StoneBoard& root);
+    bool LookupPatternProof(DfpnData& data, bitset_t& critical);
+    bitset_t TerminalProof(HexColor winner, bitset_t candidate);
+    bool ProveConnectionSupport(HexColor winner, HexColor toPlay,
+                                const bitset_t& candidate);
+    void PrepareProofReuse(const StoneBoard& board);
+    bool LookupProofReuse(const HexState& state, DfpnData& data,
+                          bitset_t& critical, DfpnThreadStatistics& stats);
+    void StoreProofReuse(const HexState& state, const DfpnData& data);
+    void PruneByProofSets(DfpnData& data,
+                         std::vector<DfpnData>& childrenData);
+    void UpdateSolvedProof(DfpnData& data,
+                           const std::vector<DfpnData>& childrenData);
 
     void ApplyMoveOrder(DfpnData& data);
+    void ApplyStrategy(DfpnData& data);
 
     void UpdateSolvedBestMove(const DfpnBounds& bounds,
 			      DfpnData& data,
@@ -954,7 +1059,7 @@ private:
 		      const DfpnChildren& children,
 		      const std::vector<T>& childrenBounds) const;
 
-    bool CheckAbort();
+    bool CheckAbort(bool forceTimer);
 
     void LookupDataTT(DfpnData& data, const DfpnChildren& children,
                       std::size_t childIndex, HexState& state);
@@ -975,6 +1080,9 @@ private:
     bool TTReadNoLock(const HexState& state, DfpnData& data);
 
     void TTWrite(const HexState& state, DfpnData& data);
+    void StoreVerifiedProof(const HexState& state, DfpnStates& positions,
+                            HexColor winner, const bitset_t& support,
+                            size_t work, HexPoint firstMove);
 
     bool TTRead(const HexState& state, DfpnData& data);
 
@@ -1086,6 +1194,12 @@ inline void DfpnSolver::SetMoveOrder(const HexState& state,
                                      const PointSequence& moves)
 {
     m_moveOrder[state.Hash()] = moves;
+}
+
+inline void DfpnSolver::SetStrategy(const HexState& state,
+                                   const PointSequence& moves)
+{
+    m_strategies[state.Hash()] = moves;
 }
 
 inline std::string DfpnSolver::DbBakFilename() const

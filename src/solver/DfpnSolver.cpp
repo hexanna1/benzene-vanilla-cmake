@@ -8,6 +8,7 @@
 #include "BitsetIterator.hpp"
 #include "BoardUtil.hpp"
 #include "DfpnSolver.hpp"
+#include "EdgeCuts.hpp"
 #include "EndgameUtil.hpp"
 #include "HexColor.hpp"
 #include "HexPoint.hpp"
@@ -17,6 +18,7 @@
 #include "Resistance.hpp"
 #include "VCPattern.hpp"
 
+#include <cstring>
 #include <boost/filesystem/path.hpp>
 #include <boost/scoped_array.hpp>
 
@@ -32,13 +34,9 @@ using std::ceil;
 /** Current version of the dfpn database.
     Update this if DfpnData changes to prevent old out-of-date
     databases from being loaded. */
-#if defined(SUPPORT_19x19)
-const std::string DfpnDB::DFPN_DB_VERSION("BENZENE_DFPN_DB_VER_0004_19");
-#elif defined(SUPPORT_14x14)
-const std::string DfpnDB::DFPN_DB_VERSION("BENZENE_DFPN_DB_VER_0004_14");
-#else
-const std::string DfpnDB::DFPN_DB_VERSION("BENZENE_DFPN_DB_VER_0004_13");
-#endif
+const std::string DfpnDB::DFPN_DB_VERSION(
+    "BENZENE_DFPN_DB_VER_0004_" + std::to_string(MAX_WIDTH)
+    + (MAX_WIDTH == MAX_HEIGHT ? "" : "x" + std::to_string(MAX_HEIGHT)));
 
 //----------------------------------------------------------------------------
 
@@ -161,7 +159,7 @@ std::size_t DfpnChildren::MoveIndex(HexPoint x) const
 template <class T>
 const DfpnBounds DfpnChildren::GetBounds(
 			   size_t i,
-			   const std::vector<T> childrenBounds) const
+			   const std::vector<T>& childrenBounds) const
 {
     return childrenBounds[i].GetBounds(FirstMove(i));
 }
@@ -367,6 +365,8 @@ int DfpnData::PackedSize() const
         + sizeof(m_bestMove)
         + sizeof(m_fillin[BLACK])
         + sizeof(m_fillin[WHITE])
+        + sizeof(m_proof)
+        + sizeof(m_hasProof)
         + sizeof(m_reversible)
         + (m_reversible ? 
 	   sizeof(m_reverser)
@@ -377,76 +377,80 @@ int DfpnData::PackedSize() const
         + sizeof(short) * (m_children.Size() + 1);
 }
 
+namespace {
+
+// Variable-length records can leave fields unaligned.
+template<class T>
+void WriteField(byte*& out, const T& value)
+{
+    std::memcpy(out, &value, sizeof(value));
+    out += sizeof(value);
+}
+
+template<class T>
+void ReadField(const byte*& in, T& value)
+{
+    std::memcpy(&value, in, sizeof(value));
+    in += sizeof(value);
+}
+
+} // namespace
+
 void DfpnData::Pack(byte* data) const
 {
-    byte* off = data;
-    *reinterpret_cast<DfpnBounds*>(off) = m_bounds;
-    off += sizeof(m_bounds);
-    *reinterpret_cast<HexPoint*>(off) = m_bestMove;
-    off += sizeof(m_bestMove);
-    *reinterpret_cast<bitset_t*>(off) = m_fillin[BLACK];
-    off += sizeof(m_fillin[BLACK]);
-    *reinterpret_cast<bitset_t*>(off) = m_fillin[WHITE];
-    off += sizeof(m_fillin[WHITE]);
-    *reinterpret_cast<HexPoint*>(off) = m_reversible;
-    off += sizeof(m_reversible);
+    byte* out = data;
+    WriteField(out, m_bounds);
+    WriteField(out, m_bestMove);
+    WriteField(out, m_fillin[BLACK]);
+    WriteField(out, m_fillin[WHITE]);
+    WriteField(out, m_proof);
+    WriteField(out, m_reversible);
     if (m_reversible)
     {
-	*reinterpret_cast<HexPoint*>(off) = m_reverser;
-	off += sizeof(m_reverser);
-	*reinterpret_cast<DfpnBounds*>(off) = m_reversibleBounds;
-	off += sizeof(m_reversibleBounds);
+        WriteField(out, m_reverser);
+        WriteField(out, m_reversibleBounds);
     }
-    *reinterpret_cast<size_t*>(off) = m_work;
-    off += sizeof(m_work);
-    *reinterpret_cast<float*>(off) = m_evaluationScore;
-    off += sizeof(m_evaluationScore);
-    const std::vector<HexPoint>& moves = m_children.m_children;
-    for (std::size_t i = 0; i < moves.size(); ++i)
-    {
-        *reinterpret_cast<short*>(off) = static_cast<short>(moves[i]);
-        off += sizeof(short);
-    }
-    *reinterpret_cast<short*>(off) = static_cast<short>(INVALID_POINT);
-    off += sizeof(short);
-    if (off - data != PackedSize())
+    WriteField(out, m_work);
+    WriteField(out, m_evaluationScore);
+    for (HexPoint move : m_children.m_children)
+        WriteField(out, static_cast<short>(move));
+    WriteField(out, static_cast<short>(INVALID_POINT));
+    WriteField(out, m_hasProof);
+    if (out - data != PackedSize())
         throw BenzeneException("Bad size!");
 }
 
 void DfpnData::Unpack(const byte* data)
 {
-    m_bounds = *reinterpret_cast<const DfpnBounds*>(data);
-    data += sizeof(m_bounds);
-    m_bestMove = *reinterpret_cast<const HexPoint*>(data);
-    data += sizeof(m_bestMove);
-    m_fillin[BLACK] = *reinterpret_cast<const bitset_t*>(data);
-    data += sizeof(m_fillin[BLACK]);
-    m_fillin[WHITE] = *reinterpret_cast<const bitset_t*>(data);
-    data += sizeof(m_fillin[WHITE]);
-    m_reversible = *reinterpret_cast<const HexPoint*>(data);
-    data += sizeof(m_reversible);
+    ReadField(data, m_bounds);
+    ReadField(data, m_bestMove);
+    ReadField(data, m_fillin[BLACK]);
+    ReadField(data, m_fillin[WHITE]);
+    ReadField(data, m_proof);
+    ReadField(data, m_reversible);
     if (m_reversible)
     {
-	m_reverser = *reinterpret_cast<const HexPoint*>(data);
-	data += sizeof(m_reverser);
-	m_reversibleBounds = *reinterpret_cast<const DfpnBounds*>(data);
-	data += sizeof(m_reversibleBounds);
+        ReadField(data, m_reverser);
+        ReadField(data, m_reversibleBounds);
     }
-    m_work = *reinterpret_cast<const size_t*>(data);
-    data += sizeof(m_work);
-    m_evaluationScore = *reinterpret_cast<const float*>(data);
-    data += sizeof(m_evaluationScore);
+    else
+    {
+        m_reverser = INVALID_POINT;
+        m_reversibleBounds = DfpnBounds();
+    }
+    ReadField(data, m_work);
+    ReadField(data, m_evaluationScore);
     std::vector<HexPoint> moves;
     while (true)
     {
-        short s = *reinterpret_cast<const short*>(data);
-        data += sizeof(short);
-        HexPoint p = static_cast<HexPoint>(s);
-        if (p == INVALID_POINT)
+        short move;
+        ReadField(data, move);
+        if (move == INVALID_POINT)
             break;
-        moves.push_back(p);
+        moves.push_back(static_cast<HexPoint>(move));
     }
     m_children.SetChildren(moves);
+    ReadField(data, m_hasProof);
     Validate();
 }
 
@@ -458,6 +462,7 @@ void DfpnData::Rotate(const ConstBoard& brd)
     m_bestMove = BoardUtil::Rotate(brd, m_bestMove);
     for (BWIterator c; c; ++c)
         m_fillin[*c] = BoardUtil::Rotate(brd, m_fillin[*c]);
+    m_proof = BoardUtil::Rotate(brd, m_proof);
     m_reversible = BoardUtil::Rotate(brd, m_reversible);
     m_reverser = BoardUtil::Rotate(brd, m_reverser);
 }
@@ -483,6 +488,14 @@ DfpnSolver::DfpnSolver()
       m_epsilon(0.0f),
       m_threads(1),
       m_threadWork(1000),
+      m_strategyProbe(0),
+      m_useProofSets(false),
+      m_cachePatternSemis(true),
+      m_incrementalVcs(false),
+      m_proofReuseCapacity(0),
+      m_proofReuseNext(0),
+      m_proofReuseWidth(0),
+      m_proofReuseHeight(0),
       m_db_bak_filename("db.dump"),
       m_db_bak_start(date(2012,2,11),hours(3)),
       m_db_bak_period(hours(-48)),
@@ -501,26 +514,235 @@ DfpnSolver::~DfpnSolver()
 {
 }
 
+bool DfpnSolver::UseProofSets() const
+{
+    return m_useProofSets;
+}
+
+LocalDecomposition::Result DfpnSolver::ProveDecomposition(
+    const HexState& state, DfpnStates& positions, HexColor winner,
+    const std::vector<LocalDecomposition::Contract>& contracts,
+    size_t nodeBudgetPerContract, const std::string& excludedPattern,
+    bool useLocalPatterns)
+{
+    LocalDecomposition::Result result = LocalDecomposition::Solve(
+        state.Position(), winner, state.ToPlay(), contracts, nodeBudgetPerContract,
+        excludedPattern, useLocalPatterns);
+    if (!result.proved)
+        return result;
+    StoreVerifiedProof(state, positions, winner, result.support, result.nodes,
+                       result.firstMove);
+    return result;
+}
+
+void DfpnSolver::StoreVerifiedProof(
+    const HexState& state, DfpnStates& positions, HexColor winner,
+    const bitset_t& support, size_t work, HexPoint firstMove)
+{
+    m_positions = &positions;
+    PrepareProofReuse(state.Position());
+    DfpnData data;
+    data.Validate();
+    if (winner == state.ToPlay())
+        DfpnBounds::SetToWinning(data.m_bounds);
+    else
+        DfpnBounds::SetToLosing(data.m_bounds);
+    data.m_reversibleBounds = data.m_bounds;
+    data.m_bestMove = firstMove;
+    data.m_reversible = INVALID_POINT;
+    data.m_reverser = INVALID_POINT;
+    data.m_evaluationScore = 0.0;
+    data.m_work = work;
+    data.m_proof = support;
+    data.m_hasProof = true;
+    // Distinct proofs of the same state can cover different attacks.
+    StoreProofReuse(state, data);
+    TTWrite(state, data);
+}
+
+LocalDecomposition::Result DfpnSolver::ProveWiredDecomposition(
+    const HexState& state, HexBoard& board, DfpnStates& positions,
+    HexColor winner, const std::vector<LocalWiring::Contract>& contracts,
+    double secondsPerContract)
+{
+    struct RestoreOptions
+    {
+        DfpnSolver& solver;
+        double seconds;
+        bool proofSets;
+        ~RestoreOptions()
+        {
+            solver.SetTimelimit(seconds);
+            solver.SetUseProofSets(proofSets);
+        }
+    } restore = {*this, Timelimit(), UseProofSets()};
+    SetTimelimit(secondsPerContract);
+    SetUseProofSets(true);
+    std::vector<LocalDecomposition::Contract> goals;
+    std::vector<LocalConnection::Result> certificates;
+    for (const LocalWiring::Contract& contract : contracts)
+    {
+        StoneBoard wired(state.Position().Width(), state.Position().Height());
+        size_t privateNodes;
+        if (!LocalWiring::Realize(state.Position(), winner, contract, wired,
+                                 privateNodes))
+            return LocalDecomposition::Result();
+        HexBoard localBoard(board);
+        localBoard.GetPosition().SetPosition(wired);
+        const HexColor color = contract.WiredColor(winner);
+        const HexState localState(wired, !color);
+        PointSequence pv;
+        if (StartSearch(localState, localBoard, positions, pv) != color)
+            return LocalDecomposition::Result();
+        DfpnData data;
+        if (!DBRead(localState, data) || !data.m_bounds.IsLosing())
+            return LocalDecomposition::Result();
+        LocalConnection::Result certificate;
+        certificate.status = LocalConnection::PROVED;
+        certificate.toPlay = !winner;
+        certificate.nodes = data.m_work + privateNodes;
+        const bitset_t wiredSupport = data.m_hasProof
+            ? data.m_proof : wired.GetEmpty() | wired.GetColor(color);
+        certificate.support = state.Position().GetColor(winner)
+            | contract.privateCells | LocalWiring::TransportSupport(
+                state.Position(), winner, contract, wiredSupport);
+        goals.push_back({contract.carrier | contract.privateCells,
+                         contract.sources, contract.targets});
+        certificates.push_back(certificate);
+    }
+    LocalDecomposition::Result result = LocalDecomposition::ComposeCertified(
+        state.Position(), winner, state.ToPlay(), goals, certificates);
+    if (result.proved)
+        StoreVerifiedProof(state, positions, winner, result.support, result.nodes,
+                           result.firstMove);
+    return result;
+}
+
+void DfpnSolver::SetUseProofSets(bool enable)
+{
+    m_useProofSets = enable;
+}
+
+static DfpnData WinningParent(const HexState& state, HexPoint move,
+                              const DfpnData& child, bool proofSets)
+{
+    BenzeneAssert(child.m_bounds.IsLosing());
+    DfpnData data;
+    data.Validate();
+    DfpnBounds::SetToWinning(data.m_bounds);
+    data.m_reversibleBounds = data.m_bounds;
+    data.m_bestMove = move;
+    if (proofSets)
+    {
+        data.m_proof = state.Position().GetColor(state.ToPlay())
+            | (child.m_hasProof ? child.m_proof : state.Position().GetEmpty());
+        data.m_proof.set(move);
+        data.m_hasProof = true;
+    }
+    return data;
+}
+
+bool DfpnSolver::PromoteSolvedChild(const HexState& state,
+                                  DfpnStates& positions, HexPoint move)
+{
+    if (!state.Position().Const().IsCell(move)
+        || !state.Position().IsEmpty(move))
+        return false;
+    m_positions = &positions;
+    PrepareProofReuse(state.Position());
+    HexState child(state);
+    child.PlayMove(move);
+    DfpnData certified;
+    if (!DBRead(child, certified) || !certified.IsValid()
+        || !certified.m_bounds.IsLosing())
+        return false;
+    DfpnData previous;
+    if ((m_positions->GetDB(state, previous) && previous.m_bounds.IsLosing())
+        || (TTRead(state, previous) && previous.m_bounds.IsLosing()))
+        return false;
+
+    DfpnData data = WinningParent(state, move, certified, true);
+    data.m_work = certified.m_work;
+    StoreProofReuse(state, data);
+    TTWrite(state, data);
+    return data.m_bounds.IsWinning();
+}
+
+bool DfpnSolver::DeferPair(const HexState& state, DfpnStates& positions,
+                           HexPoint attack, HexPoint reply)
+{
+    const HexColor winner = !state.ToPlay();
+    for (const auto& pair : EdgeCut::DeferredPairs(state.Position(), winner, 6))
+    {
+        if (pair.attack != attack || pair.reply != reply) continue;
+        HexState donor(state);
+        donor.PlayMove(attack);
+        donor.PlayMove(reply);
+        m_positions = &positions;
+        PrepareProofReuse(state.Position());
+        DfpnData data;
+        if (!DBRead(donor, data) || !data.IsValid() || !data.m_bounds.IsLosing())
+            return false;
+        // Only a certified support can justify conceding a contact.
+        if (pair.lost.any()
+            && (!data.m_hasProof || (data.m_proof & pair.lost).any()))
+            return false;
+        // Answer the first intrusion with its mate. Otherwise follow the donor.
+        bitset_t support = state.Position().GetColor(winner)
+            | (data.m_hasProof ? data.m_proof : state.Position().GetEmpty());
+        support.set(attack);
+        support.set(reply);
+        StoreVerifiedProof(state, positions, winner, support, data.m_work, INVALID_POINT);
+        return true;
+    }
+    return false;
+}
+
+size_t DfpnSolver::ProofReuseCapacity() const
+{
+    return m_proofReuseCapacity;
+}
+
+void DfpnSolver::SetProofReuseCapacity(size_t capacity)
+{
+    if (capacity == m_proofReuseCapacity)
+        return;
+    m_proofReuseCapacity = capacity;
+    ClearProofReuse();
+}
+
 void DfpnSolver::PrintStatistics(HexColor winner,
                                  const PointSequence& pv) const
 {
     size_t numMIDcalls = 0;
     size_t numVCbuilds = 0;
+    size_t numVCreuses = 0;
     size_t numTerminal = 0;
     size_t totalWastedWork = 0;
+    size_t proofPruned = 0;
+    size_t proofChecks = 0;
+    size_t proofHits = 0;
     for (int i = 0; i < m_threads; ++i)
     {
         numMIDcalls += m_threadStatistics[i].midCalls.load(
             std::memory_order_relaxed);
         numVCbuilds += m_threadStatistics[i].vcBuilds;
+        numVCreuses += m_threadStatistics[i].vcReuses;
         numTerminal += m_threadStatistics[i].terminal;
         totalWastedWork += m_threadStatistics[i].wastedWork;
+        proofPruned += m_threadStatistics[i].proofPruned;
+        proofChecks += m_threadStatistics[i].proofChecks;
+        proofHits += m_threadStatistics[i].proofHits;
     }
     std::ostringstream os;
     os << '\n'
        << SgWriteLabel("MID calls") << numMIDcalls << '\n'
        << SgWriteLabel("VC builds") << numVCbuilds << '\n'
+       << SgWriteLabel("VC reused") << numVCreuses << '\n'
        << SgWriteLabel("Terminal") << numTerminal << '\n'
+       << SgWriteLabel("Proof pruned") << proofPruned << '\n'
+       << SgWriteLabel("Proof checks") << proofChecks << '\n'
+       << SgWriteLabel("Proof hits") << proofHits << '\n'
        << SgWriteLabel("Work") << numMIDcalls + numTerminal << '\n'
        << SgWriteLabel("Wasted Work") << totalWastedWork
        << " (" << (double(totalWastedWork) * 100.0
@@ -594,12 +816,17 @@ HexColor DfpnSolver::StartSearch(const HexState& state, HexBoard& board,
 {
     m_aborted.store(false);
     m_positions = &positions;
+    PrepareProofReuse(state.Position());
     for (int i = 0; i < m_threads; ++i)
     {
         m_threadStatistics[i].terminal = 0;
         m_threadStatistics[i].midCalls.store(0, std::memory_order_relaxed);
         m_threadStatistics[i].vcBuilds = 0;
+        m_threadStatistics[i].vcReuses = 0;
         m_threadStatistics[i].wastedWork = 0;
+        m_threadStatistics[i].proofPruned = 0;
+        m_threadStatistics[i].proofChecks = 0;
+        m_threadStatistics[i].proofHits = 0;
         m_thread_path_solved[i].value.store(false);
     }
     m_moveOrderingPercent.Clear();
@@ -616,6 +843,7 @@ HexColor DfpnSolver::StartSearch(const HexState& state, HexBoard& board,
     DfpnData data;
     if (DBRead(state, data) && data.m_bounds.IsSolved())
     {
+        StoreProofReuse(state, data);
         LogInfo() << "Already solved!\n";
         HexColor w = data.m_bounds.IsWinning()
             ? state.ToPlay() : !state.ToPlay();
@@ -631,22 +859,33 @@ HexColor DfpnSolver::StartSearch(const HexState& state, HexBoard& board,
         m_guiFx.ClearChildren();
         m_guiFx.SetFirstPlayer(state.ToPlay());
     }
-    // Pattern construction uses a process-wide cache. Initialize both colors
-    // before worker threads can request the same board-size entry.
-    VCPattern::GetPatterns(board.Width(), board.Height(), BLACK);
-    VCPattern::GetPatterns(board.Width(), board.Height(), WHITE);
-    boost::scoped_array<boost::thread> threads(new boost::thread[m_threads]);
-    std::vector<HexBoard*> workBoards(m_threads);
-    for (int i = 0; i < m_threads; ++i)
-        workBoards[i] = new HexBoard(board);
-    TryDoBackups(true); // only adjust start time for next backup
-    for (int i = 0; i < m_threads; i++)
+    // A cached support can settle a new intrusion before worker setup.
+    bitset_t critical = state.Position().GetEmpty();
+    if (LookupProofReuse(state, data, critical, m_threadStatistics[0]))
     {
-        RunDfpnThread run(*this, i, maxBounds, state, workBoards[i]);
-        threads[i] = boost::thread(run);
+        data.m_work = 1;
+        NotifyListeners(DfpnHistory(), data);
+        DBWrite(state, data);
     }
-    for (int i = 0; i < m_threads; i++)
-        threads[i].join();
+    else
+    {
+        // Populate the shared pattern cache before workers start.
+        if (board.VCBuilderParameters().use_patterns)
+            for (BWIterator color; color; ++color)
+                VCPattern::GetPatterns(board.Width(), board.Height(), *color);
+        boost::scoped_array<boost::thread> threads(new boost::thread[m_threads]);
+        std::vector<HexBoard*> workBoards(m_threads);
+        for (int i = 0; i < m_threads; ++i)
+            workBoards[i] = new HexBoard(board);
+        TryDoBackups(true); // only adjust start time for next backup
+        for (int i = 0; i < m_threads; i++)
+        {
+            RunDfpnThread run(*this, i, maxBounds, state, workBoards[i]);
+            threads[i] = boost::thread(run);
+        }
+        for (int i = 0; i < m_threads; i++)
+            threads[i].join();
+    }
     m_timer.Stop();
 
     if (m_useGuiFx)
@@ -658,8 +897,11 @@ HexColor DfpnSolver::StartSearch(const HexState& state, HexBoard& board,
     SolverDBUtil::GetVariation(state, *m_positions, pv);
     HexColor winner = EMPTY;
     if (DBRead(state, data) && data.m_bounds.IsSolved())
+    {
+        StoreProofReuse(state, data);
         winner = data.m_bounds.IsWinning()
             ? state.ToPlay() : !state.ToPlay();
+    }
     PrintStatistics(winner, pv);
 
     if (m_aborted.load())
@@ -667,7 +909,7 @@ HexColor DfpnSolver::StartSearch(const HexState& state, HexBoard& board,
     return winner;
 }
 
-bool DfpnSolver::CheckAbort()
+bool DfpnSolver::CheckAbort(bool forceTimer)
 {
     boost::lock_guard<boost::mutex> lock(m_abort_mutex);
     if (!m_aborted.load())
@@ -680,7 +922,7 @@ bool DfpnSolver::CheckAbort()
         }
         else if (m_timelimit > 0)
         {
-            if (m_checkTimerAbortCalls == 0)
+            if (forceTimer || m_checkTimerAbortCalls == 0)
             {
                 double elapsed = m_timer.GetTime();
                 if (elapsed > m_timelimit)
@@ -735,6 +977,7 @@ size_t DfpnSolver::TopMid(const DfpnBounds& maxBounds,
     if (data.IsValid())
     {
         ApplyMoveOrder(data);
+        ApplyStrategy(data);
     }
     if (!maxBounds.GreaterThan(vBounds))
         return 0;
@@ -807,6 +1050,7 @@ size_t DfpnSolver::TopMid(const DfpnBounds& maxBounds,
         if (first || midCalled)
         {
             LookupChildrenDB(d.childrenData, data.m_children);
+            PruneByProofSets(data, d.childrenData);
             LookupChildren(depth + 1, d.virtualBounds,
                         d.childrenData, data.m_children);
             first = false;
@@ -844,30 +1088,33 @@ size_t DfpnSolver::TopMid(const DfpnBounds& maxBounds,
 	    data.m_reversibleBounds = data.m_bounds;
 	if (data.m_reversibleBounds.IsWinning())
 	    data.m_bounds = data.m_reversibleBounds;
+        UpdateSolvedProof(data, d.childrenData);
 
         size_t virtualMaxChildIndex = ComputeMaxChildIndex(data.m_children,
 							   d.virtualBounds);
-	if (claimedWin)
-	    if (!UpdateClaimedWinBounds(vBounds, d.reverserIndex,
-					data.m_children, d.virtualBounds))
-	    // Ideally, this should never happen unless the real bounds
-	    // have this problem too.
-	    // In this case, we are escaping as the vBounds are too large,
-	    // so later we may assume that all went well.
-	        DfpnBounds::SetToLosing(vBounds);
-        if (isReversible)
-	    reverserChosen =
-	      UpdateReversibleBounds(vBounds, d.reverserIndex,
-				     data.m_children, d.virtualBounds,
-				     virtualMaxChildIndex);
-	else
-	    UpdateBounds(vBounds, data.m_children,
-			 d.virtualBounds, virtualMaxChildIndex);
+        if (claimedWin)
+        {
+            // Real and virtual bounds must use the same claimed child.
+            if (!UpdateClaimedWinBounds(vBounds, d.reverserIndex,
+                                       data.m_children, d.virtualBounds))
+                // Ideally, this should never happen unless the real bounds
+                // have this problem too.
+                // In this case, we are escaping as the vBounds are too large,
+                // so later we may assume that all went well.
+                DfpnBounds::SetToLosing(vBounds);
+        }
+        else if (isReversible)
+            reverserChosen = UpdateReversibleBounds(
+                vBounds, d.reverserIndex, data.m_children, d.virtualBounds,
+                virtualMaxChildIndex);
+        else
+            UpdateBounds(vBounds, data.m_children,
+                         d.virtualBounds, virtualMaxChildIndex);
 
 	if (midCalled || !maxBounds.GreaterThan(vBounds))
 	    break;
 
-        if (CheckAbort())
+        if (CheckAbort(false))
             break;
 
         if (m_useGuiFx && depth == 1)
@@ -918,6 +1165,11 @@ void DfpnSolver::RunThread(int id, const DfpnBounds& maxBounds,
 {
     m_state.reset(new HexState(state));
     m_workBoard.reset(board);
+    if (m_workBoard->VCBuilderParameters().use_patterns)
+        for (BWIterator c; c; ++c)
+            m_workBoard->Cons(*c).SetPatternRoot(state.Position());
+    PreparePatternProofIndex(state.Position());
+    m_proofBoard.reset();
     m_history.reset(new DfpnHistory());
     m_thread_id.reset(new int(id));
 
@@ -945,7 +1197,10 @@ void DfpnSolver::RunThread(int id, const DfpnBounds& maxBounds,
             wasWaiting = true;
             if (m_useGuiFx)
                 m_guiFx.Write();
-            m_nothingToSearch_cond.wait(lock);
+            // Search counters stop advancing when all workers wait.
+            m_nothingToSearch_cond.timed_wait(lock, milliseconds(1000));
+            if (CheckAbort(true))
+                break;
         }
         else
         {
@@ -961,27 +1216,56 @@ void DfpnSolver::RunThread(int id, const DfpnBounds& maxBounds,
 // (making it incrementally) is performed but all works anyway.
 size_t DfpnSolver::CreateData(DfpnData& data, const DfpnData& parentData)
 {
+    bitset_t critical = m_state->Position().GetEmpty();
+    if (!data.m_bounds.IsSolved()
+        && LookupProofReuse(*m_state, data, critical, m_threadStatistics[*m_thread_id]))
+        return 1;
     if (data.IsValid())
+    {
+        ApplyMoveOrder(data);
+        ApplyStrategy(data);
         return 0;
+    }
+
+    if (LookupPatternProof(data, critical))
+        return 1;
+
+    if (critical.count() == 1
+        && m_state->Position().GetEmpty().count() > 1)
+    {
+        // Every other move leaves an opponent strategy intact.
+        DfpnData forced;
+        forced.Validate();
+        const HexPoint move = static_cast<HexPoint>(critical._Find_first());
+        forced.m_children.SetChildren(std::vector<HexPoint>(1, move));
+        forced.m_bestMove = move;
+        data = forced;
+        return 1;
+    }
 
     HexColor colorToMove = m_state->ToPlay();
     
-    StoneBoard& brd = m_workBoard->GetPosition();
-    brd.SetPosition(m_state->Position());
-    brd.AddColor(BLACK, parentData.m_fillin[BLACK]);
-    brd.AddColor(WHITE, parentData.m_fillin[WHITE]);
-    data.m_reverser = m_workBoard->ComputeAll(colorToMove,
-					      m_history->LastMove(),
-					      false,
-					      parentData.IsValid());
+    StoneBoard position(m_state->Position());
+    position.AddColor(BLACK, parentData.m_fillin[BLACK]);
+    position.AddColor(WHITE, parentData.m_fillin[WHITE]);
+    bool reusedVcs = false;
+    data.m_reverser = m_workBoard->SetPositionAndComputeAll(
+        position, colorToMove, m_history->LastMove(), parentData.IsValid(),
+        m_incrementalVcs, &reusedVcs);
     ++m_threadStatistics[*m_thread_id].vcBuilds;
+    m_threadStatistics[*m_thread_id].vcReuses += reusedVcs;
+    const StoneBoard& brd = m_workBoard->GetPosition();
 
     data.Validate();
 
-    if (EndgameUtil::IsDeterminedState(*m_workBoard, colorToMove))
+    // The loss test also computes the moves for expansion.
+    bitset_t candidate, childrenBitset;
+    const bool won = EndgameUtil::IsWonGame(*m_workBoard, colorToMove, candidate);
+    if (won || EndgameUtil::IsLostGame(*m_workBoard, colorToMove, candidate,
+                                       childrenBitset))
     {
         ++m_threadStatistics[*m_thread_id].terminal;
-        if (EndgameUtil::IsWonGame(*m_workBoard, colorToMove))
+        if (won)
 	    DfpnBounds::SetToWinning(data.m_bounds);
         else
 	    DfpnBounds::SetToLosing(data.m_bounds);
@@ -994,7 +1278,13 @@ size_t DfpnSolver::CreateData(DfpnData& data, const DfpnData& parentData)
 	data.m_bestMove = INVALID_POINT;
 	data.m_reversible = INVALID_POINT;
         data.m_work = 0;
-        data.m_evaluationScore = 0.0;
+	data.m_evaluationScore = 0.0;
+        if (m_useProofSets)
+        {
+            const HexColor winner = won ? colorToMove : !colorToMove;
+            data.m_proof = TerminalProof(winner, candidate);
+            data.m_hasProof = true;
+        }
         return 1;
     } 
 
@@ -1003,12 +1293,48 @@ size_t DfpnSolver::CreateData(DfpnData& data, const DfpnData& parentData)
 	  parentData.m_fillin[*c] |
 	  m_workBoard->GetInferiorCells().Fillin(*c);
 
-    bitset_t childrenBitset =
-        EndgameUtil::MovesToConsider(*m_workBoard, colorToMove);
+    if (critical != m_state->Position().GetEmpty())
+    {
+        // Every winning move, including any representative chosen by ICE,
+        // must intersect each compatible opponent strategy.
+        childrenBitset &= critical;
+        if (childrenBitset.none())
+        {
+            DfpnBounds::SetToLosing(data.m_bounds);
+            data.m_reversibleBounds = data.m_bounds;
+            data.m_reversible = INVALID_POINT;
+            data.m_reverser = INVALID_POINT;
+            data.m_bestMove = INVALID_POINT;
+            data.m_work = 0;
+            data.m_evaluationScore = 0.0;
+            data.m_proof = m_state->Position().GetEmpty()
+                | m_state->Position().GetColor(!colorToMove);
+            data.m_hasProof = true;
+            ++m_threadStatistics[*m_thread_id].terminal;
+            return 1;
+        }
+    }
+
+    if (m_useProofSets)
+    {
+        bitset_t semi;
+        if (m_workBoard->Cons(!colorToMove).SmallestSemiCarrier(semi))
+            data.m_proof = semi | brd.GetColor(!colorToMove)
+                | m_state->Position().GetColor(!colorToMove);
+    }
 
     if (m_threads == 1)
         m_considerSetSize.Add(float(childrenBitset.count()));
-    
+
+    if (childrenBitset.count() == 1)
+    {
+        data.m_bestMove = static_cast<HexPoint>(childrenBitset._Find_first());
+        data.m_children.SetChildren(std::vector<HexPoint>(1, data.m_bestMove));
+        data.m_evaluationScore = 0.0;
+        ApplyStrategy(data);
+        return 1;
+    }
+
     Resistance resist;
     resist.Evaluate(*m_workBoard);
     data.m_evaluationScore = (colorToMove == BLACK)
@@ -1033,18 +1359,436 @@ size_t DfpnSolver::CreateData(DfpnData& data, const DfpnData& parentData)
     // If the reverser is not in the consider set, then in practice
     // it is better not to keep it, as it usually means that there
     // is an winning move that is easier to prove.
-    if (data.m_reverser
-	&& childrenBitset.count() > 1
-	&& childrenBitset.test(data.m_reverser))
+    if (data.m_reverser && childrenBitset.test(data.m_reverser))
         data.m_reversible = m_history->LastMove();
     else
         data.m_reversible = INVALID_POINT;
-    
+
+    ApplyStrategy(data);
     return 1;
+}
+
+void DfpnSolver::PreparePatternProofIndex(const StoneBoard& root)
+{
+    const VCBuilderParam& parameters = m_workBoard->VCBuilderParameters();
+    if (!parameters.use_patterns || !parameters.use_local_patterns)
+    {
+        m_patternProofIndex.reset();
+        return;
+    }
+    m_patternProofIndex.reset(new PatternProofIndex());
+    for (BWIterator color; color; ++color)
+    {
+        const VCPatternSet& patterns = VCPattern::GetPatterns(
+            root.Width(), root.Height(), *color);
+        const bitset_t opponent = root.GetColor(!*color);
+        for (std::size_t i = 0; i < patterns.size(); ++i)
+            if (patterns[i].IsLocal()
+                && ((patterns[i].MustHave() | patterns[i].NotOpponent()) & opponent).none()
+                && !opponent.test(patterns[i].Endpoint(0))
+                && !opponent.test(patterns[i].Endpoint(1)))
+                m_patternProofIndex->colors[*color].push_back(i);
+    }
+}
+
+bool DfpnSolver::LookupPatternProof(DfpnData& data, bitset_t& critical)
+{
+    const VCBuilderParam& parameters = m_workBoard->VCBuilderParameters();
+    if (!parameters.use_patterns || !parameters.use_local_patterns)
+        return false;
+    const StoneBoard& actual = m_state->Position();
+    for (BWIterator color; color; ++color)
+    {
+        const VCPatternSet& patterns = VCPattern::GetPatterns(
+            actual.Width(), actual.Height(), *color);
+        const VCPatternChecks& checks = VCPattern::GetChecks(
+            actual.Width(), actual.Height(), *color);
+        const bitset_t own = actual.GetColor(*color);
+        const bitset_t opponent = actual.GetColor(!*color);
+        for (std::size_t i : m_patternProofIndex->colors[*color])
+        {
+            const VCPatternCheck& check = checks[i];
+            if (!check.local || !own.test(check.first) || !own.test(check.second)
+                || (!parameters.use_non_edge_patterns
+                    && !HexPointUtil::isEdge(check.first)
+                    && !HexPointUtil::isEdge(check.second))
+                || (check.anchor != INVALID_POINT && !own.test(check.anchor)
+                    && (!parameters.use_pattern_semis
+                        || (check.second_anchor != INVALID_POINT
+                            && !own.test(check.second_anchor)))))
+                continue;
+            const VCPattern& pattern = patterns[i];
+            if (pattern.Name() == parameters.disabled_pattern
+                || (pattern.NotOpponent() & opponent).any())
+                continue;
+            const bitset_t missing = pattern.MustHave() - own;
+            HexPoint opening = INVALID_POINT;
+            bitset_t support;
+            if (missing.none())
+            {
+                if (!ProofUtil::PatternConnectionProof(actual, *color, pattern, support))
+                    continue;
+            }
+            else
+            {
+                if (!parameters.use_pattern_semis || missing.count() != 1
+                    || (missing - actual.GetEmpty()).any())
+                    continue;
+                opening = static_cast<HexPoint>(missing._Find_first());
+                StoneBoard completed(actual);
+                completed.AddColor(*color, missing);
+                if (!ProofUtil::PatternConnectionProof(completed, *color, pattern, support))
+                    continue;
+                if (*color != m_state->ToPlay())
+                {
+                    const bitset_t previous = critical;
+                    critical &= support;
+                    if (critical != previous && m_useProofSets
+                        && m_proofReuseCapacity && m_cachePatternSemis)
+                    {
+                        // Covers attacks omitted during expansion.
+                        DfpnData openingProof;
+                        openingProof.Validate();
+                        DfpnBounds::SetToWinning(openingProof.m_bounds);
+                        openingProof.m_hasProof = true;
+                        openingProof.m_proof = support;
+                        openingProof.m_bestMove = opening;
+                        StoreProofReuse(HexState(actual, *color), openingProof);
+                    }
+                    continue;
+                }
+            }
+            DfpnData solved;
+            solved.Validate();
+            if (*color == m_state->ToPlay())
+                DfpnBounds::SetToWinning(solved.m_bounds);
+            else
+                DfpnBounds::SetToLosing(solved.m_bounds);
+            solved.m_reversibleBounds = solved.m_bounds;
+            solved.m_bestMove = opening;
+            solved.m_proof = support;
+            solved.m_hasProof = m_useProofSets;
+            data = solved;
+            ++m_threadStatistics[*m_thread_id].terminal;
+            return true;
+        }
+    }
+    if (critical.none() && actual.GetEmpty().any())
+    {
+        // Every legal move leaves at least one certified opening intact.
+        DfpnData solved;
+        solved.Validate();
+        DfpnBounds::SetToLosing(solved.m_bounds);
+        solved.m_reversibleBounds = solved.m_bounds;
+        solved.m_proof = actual.GetEmpty() | actual.GetColor(!m_state->ToPlay());
+        solved.m_hasProof = m_useProofSets;
+        data = solved;
+        ++m_threadStatistics[*m_thread_id].terminal;
+        return true;
+    }
+    return false;
+}
+
+bitset_t DfpnSolver::TerminalProof(HexColor winner, bitset_t candidate)
+{
+    const StoneBoard& actual = m_state->Position();
+    const bitset_t maximum = actual.GetEmpty() | actual.GetColor(winner);
+    if (m_workBoard->GetGroups().GetWinner() != winner
+        && !m_workBoard->Cons(winner).FullExists()
+        && !(winner == m_state->ToPlay()
+             && m_workBoard->Cons(winner).SemiExists()))
+        return maximum;
+    candidate |= actual.GetColor(winner);
+    if ((candidate & actual.GetColor(!winner)).any())
+        return maximum;
+    const bitset_t outside = actual.GetEmpty() - candidate;
+    if (outside.none())
+        return maximum;
+
+    // Inferred winner stones need a proof on the restricted board.
+    if ((m_workBoard->GetPosition().GetColor(winner)
+         - actual.GetColor(winner)).none())
+        return candidate;
+
+    return ProveConnectionSupport(winner, m_state->ToPlay(), candidate)
+        ? candidate : maximum;
+}
+
+bool DfpnSolver::ProveConnectionSupport(
+    HexColor winner, HexColor toPlay, const bitset_t& candidate)
+{
+    const StoneBoard& actual = m_state->Position();
+    if ((candidate & actual.GetColor(!winner)).any())
+        return false;
+    const bitset_t outside = actual.GetEmpty() - candidate;
+
+    if (!m_proofBoard.get())
+        m_proofBoard.reset(new HexBoard(actual.Width(), actual.Height(),
+            m_workBoard->ICE(), m_workBoard->VCBuilderParameters()));
+    HexBoard& brd = *m_proofBoard;
+    brd.GetPosition().SetPosition(actual);
+    brd.GetPosition().AddColor(!winner, outside);
+    brd.ComputeAll(toPlay);
+    ++m_threadStatistics[*m_thread_id].proofChecks;
+
+    // An empty consider set alone cannot certify a connection on this board.
+    return brd.GetGroups().GetWinner() == winner
+        || brd.Cons(winner).FullExists()
+        || (winner == toPlay && brd.Cons(winner).SemiExists());
+}
+
+void DfpnSolver::ClearProofReuse()
+{
+    boost::lock_guard<boost::mutex> lock(m_proofReuseMutex);
+    m_proofReuse.clear();
+    m_proofReuse.reserve(m_proofReuseCapacity);
+    m_proofReuseNext = 0;
+    m_proofReuseWidth = 0;
+    m_proofReuseHeight = 0;
+}
+
+void DfpnSolver::PrepareProofReuse(const StoneBoard& board)
+{
+    boost::lock_guard<boost::mutex> lock(m_proofReuseMutex);
+    if (m_proofReuseWidth == board.Width()
+        && m_proofReuseHeight == board.Height())
+        return;
+    m_proofReuse.clear();
+    m_proofReuse.reserve(m_proofReuseCapacity);
+    m_proofReuseNext = 0;
+    m_proofReuseWidth = board.Width();
+    m_proofReuseHeight = board.Height();
+}
+
+DfpnSolver::ProofReuseEntry::Match DfpnSolver::ProofReuseEntry::Applies(
+    const StoneBoard& board, HexPoint& opening) const
+{
+    opening = INVALID_POINT;
+    const bitset_t missing = required - board.GetColor(winner);
+    const bitset_t blocked = support & board.GetColor(!winner);
+    if (missing.any())
+    {
+        if (needsMove || blocked.any() || missing.count() != 1)
+            return NONE;
+        opening = static_cast<HexPoint>(missing._Find_first());
+        return FIRST;
+    }
+    // A second-player strategy allows one hostile opening.
+    if (blocked.any())
+        return !needsMove && blocked.count() == 1 ? FIRST : NONE;
+    return needsMove ? FIRST : SECOND;
+}
+
+bool DfpnSolver::LookupProofReuse(const HexState& state, DfpnData& data,
+                                 bitset_t& critical, DfpnThreadStatistics& stats)
+{
+    if (!m_useProofSets || m_proofReuseCapacity == 0)
+        return false;
+    const StoneBoard& actual = state.Position();
+    boost::lock_guard<boost::mutex> lock(m_proofReuseMutex);
+    bitset_t alternatives;
+    for (const ProofReuseEntry& entry : m_proofReuse)
+    {
+        HexPoint opening;
+        const ProofReuseEntry::Match match = entry.Applies(actual, opening);
+        if (match == ProofReuseEntry::NONE)
+            continue;
+        const bitset_t* support = &entry.support;
+        if (match == ProofReuseEntry::FIRST && state.ToPlay() != entry.winner)
+        {
+            // If no attack hits every strategy, their union wins moving second.
+            critical &= entry.support;
+            alternatives |= entry.support;
+            if (critical.any())
+                continue;
+            support = &alternatives;
+        }
+
+        DfpnData solved;
+        solved.Validate();
+        if (entry.winner == state.ToPlay())
+            DfpnBounds::SetToWinning(solved.m_bounds);
+        else
+            DfpnBounds::SetToLosing(solved.m_bounds);
+        solved.m_reversibleBounds = solved.m_bounds;
+        solved.m_reversible = INVALID_POINT;
+        solved.m_reverser = INVALID_POINT;
+        solved.m_bestMove = INVALID_POINT;
+        if (entry.winner == state.ToPlay())
+        {
+            solved.m_bestMove = opening;
+            if (match == ProofReuseEntry::SECOND)
+            {
+                const bitset_t openings = entry.support & actual.GetEmpty();
+                if (openings.any())
+                    solved.m_bestMove = static_cast<HexPoint>(openings._Find_first());
+            }
+        }
+        solved.m_evaluationScore = 0.0;
+        solved.m_proof = (*support & actual.GetEmpty()) | actual.GetColor(entry.winner);
+        solved.m_hasProof = true;
+        data = solved;
+        ++stats.proofHits;
+        ++stats.terminal;
+        return true;
+    }
+    return false;
+}
+
+void DfpnSolver::StoreProofReuse(const HexState& state, const DfpnData& data)
+{
+    if (!m_useProofSets || m_proofReuseCapacity == 0
+        || !data.m_bounds.IsSolved() || !data.m_hasProof)
+        return;
+    ProofReuseEntry candidate;
+    candidate.winner = data.m_bounds.IsWinning()
+        ? state.ToPlay() : !state.ToPlay();
+    const bitset_t carrier = data.m_proof & state.Position().GetEmpty();
+    candidate.required = ProofUtil::ConnectionAnchors(
+        state.Position(), candidate.winner, carrier);
+    candidate.support = carrier | candidate.required;
+    candidate.needsMove = state.ToPlay() == candidate.winner;
+    if (candidate.needsMove && data.m_bestMove != INVALID_POINT
+        && carrier.test(data.m_bestMove))
+    {
+        // An owned opening frees a move for a missing anchor.
+        candidate.required.set(data.m_bestMove);
+        candidate.needsMove = false;
+    }
+
+    boost::lock_guard<boost::mutex> lock(m_proofReuseMutex);
+    for (const ProofReuseEntry& entry : m_proofReuse)
+        if (entry.winner == candidate.winner
+            && (!entry.needsMove || candidate.needsMove)
+            && (entry.required - candidate.required).none()
+            && (entry.support - candidate.support).none())
+            return;
+    if (m_proofReuse.size() < m_proofReuseCapacity)
+        m_proofReuse.push_back(candidate);
+    else
+    {
+        m_proofReuse[m_proofReuseNext] = candidate;
+        m_proofReuseNext = (m_proofReuseNext + 1) % m_proofReuseCapacity;
+    }
+}
+
+void DfpnSolver::PruneByProofSets(DfpnData& data,
+                                 std::vector<DfpnData>& childrenData)
+{
+    if (!m_useProofSets)
+        return;
+    for (std::size_t i = 0; i < childrenData.size(); ++i)
+    {
+        if (!childrenData[i].m_bounds.IsWinning()
+            || !childrenData[i].m_hasProof)
+            continue;
+        const bitset_t proof = childrenData[i].m_proof;
+        for (std::size_t j = 0; j < childrenData.size(); ++j)
+        {
+            HexPoint move = data.m_children.FirstMove(j);
+            if (childrenData[j].m_bounds.IsSolved() || proof.test(move))
+                continue;
+
+            DfpnData solved;
+            solved.Validate();
+            DfpnBounds::SetToWinning(solved.m_bounds);
+            solved.m_reversibleBounds = solved.m_bounds;
+            solved.m_reversible = INVALID_POINT;
+            solved.m_reverser = INVALID_POINT;
+            // Keep the opening paired with the support that proves it.
+            solved.m_bestMove = childrenData[i].m_bestMove;
+            solved.m_evaluationScore = 0.0;
+            solved.m_proof = proof;
+            solved.m_hasProof = true;
+            data.m_children.PlayMove(j, *m_state);
+            TTWrite(*m_state, solved);
+            data.m_children.UndoMove(j, *m_state);
+            childrenData[j] = solved;
+            ++m_threadStatistics[*m_thread_id].proofPruned;
+        }
+    }
+}
+
+void DfpnSolver::UpdateSolvedProof(
+    DfpnData& data, const std::vector<DfpnData>& childrenData)
+{
+    if (!m_useProofSets || !data.m_bounds.IsSolved() || data.m_hasProof)
+        return;
+    const StoneBoard& actual = m_state->Position();
+    HexColor winner = data.m_bounds.IsWinning()
+        ? m_state->ToPlay() : !m_state->ToPlay();
+    const bitset_t semiCandidate = data.m_proof;
+    data.m_proof = actual.GetEmpty() | actual.GetColor(winner);
+    data.m_hasProof = true;
+    if (data.m_bounds.IsWinning())
+    {
+        data.m_bestMove = INVALID_POINT;
+        std::size_t selected = childrenData.size();
+        for (std::size_t i = 0; i < childrenData.size(); ++i)
+            if (childrenData[i].m_bounds.IsLosing()
+                && childrenData[i].m_hasProof
+                && (selected == childrenData.size()
+                    || childrenData[i].m_work < childrenData[selected].m_work))
+                selected = i;
+        if (selected != childrenData.size())
+        {
+            data.m_bestMove = data.m_children.FirstMove(selected);
+            data.m_proof = childrenData[selected].m_proof;
+            data.m_proof.set(data.m_bestMove);
+            data.m_proof |= actual.GetColor(winner);
+        }
+        else
+        {
+            std::size_t minWork = DfpnBounds::INFTY;
+            for (std::size_t i = 0; i < childrenData.size(); ++i)
+                if (data.m_children.GetBounds(i, childrenData).IsLosing()
+                    && childrenData[i].m_work < minWork)
+                {
+                    minWork = childrenData[i].m_work;
+                    data.m_bestMove = data.m_children.FirstMove(i);
+                }
+        }
+        return;
+    }
+
+    // Each legal attack must miss some child support, including attacks
+    // pruned by ICE, symmetry or mustplay. Otherwise keep the full board.
+    std::vector<bitset_t> supports;
+    supports.reserve(childrenData.size());
+    for (std::size_t i = 0; i < childrenData.size(); ++i)
+        if (childrenData[i].m_bounds.IsWinning()
+            && childrenData[i].m_hasProof)
+            supports.push_back(childrenData[i].m_proof);
+    if (m_proofReuseCapacity)
+    {
+        // Cached openings can cover attacks omitted by the critical-move filter.
+        boost::lock_guard<boost::mutex> lock(m_proofReuseMutex);
+        HexPoint opening;
+        for (const ProofReuseEntry& entry : m_proofReuse)
+            if (entry.winner == winner
+                && entry.Applies(actual, opening) != ProofReuseEntry::NONE)
+                supports.push_back(entry.support & actual.GetEmpty());
+    }
+    bitset_t combined;
+    bitset_t remaining = ProofUtil::SelectProofCover(
+        actual.GetEmpty(), supports, combined);
+    combined |= actual.GetColor(winner);
+    if (remaining.any() && semiCandidate.any()
+        && (remaining & semiCandidate).none()
+        && ProveConnectionSupport(winner, winner, semiCandidate))
+    {
+        // Recheck the candidate only if it covers every remaining attack.
+        remaining &= semiCandidate;
+        combined |= semiCandidate;
+    }
+    if (remaining.none())
+        data.m_proof = combined;
 }
 
 void DfpnSolver::ApplyMoveOrder(DfpnData& data)
 {
+    if (data.m_bounds.IsSolved())
+        return;
     std::map<SgHashCode, PointSequence>::const_iterator found =
         m_moveOrder.find(m_state->Hash());
     if (found == m_moveOrder.end() || data.m_children.Size() == 0)
@@ -1074,6 +1818,45 @@ void DfpnSolver::ApplyMoveOrder(DfpnData& data)
     }
 }
 
+void DfpnSolver::ApplyStrategy(DfpnData& data)
+{
+    if (data.m_bounds.IsSolved() || m_strategies.empty())
+        return;
+    const auto found = m_strategies.find(m_state->Hash());
+    if (found == m_strategies.end())
+        return;
+
+    HexPoint choice = INVALID_POINT;
+    DfpnBoundType effort = DfpnBounds::INFTY;
+    for (HexPoint move : found->second)
+    {
+        if (!data.m_children.Exists(move))
+            continue;
+        HexState child(*m_state);
+        child.PlayMove(move);
+        DfpnData childData;
+        TTRead(child, childData);
+        const DfpnBounds bounds = childData.GetBounds(move);
+        if (!bounds.IsWinning() && bounds.delta < effort)
+        {
+            choice = move;
+            effort = bounds.delta;
+        }
+    }
+    if (choice == INVALID_POINT)
+    {
+        if (data.ClaimedWin())
+            data.ClaimWin(false);
+        return;
+    }
+    if (!data.ClaimedWin() || data.m_reverser != choice)
+    {
+        data.ClaimWin(true);
+        data.m_reverser = choice;
+        data.m_reversibleBounds = DfpnBounds();
+    }
+}
+
 void DfpnSolver::UpdateStatsOnWin(const DfpnChildren& children,
 				  const std::vector<DfpnData>& childrenData,
                                   size_t bestIndex, size_t work)
@@ -1086,8 +1869,10 @@ void DfpnSolver::UpdateStatsOnWin(const DfpnChildren& children,
         m_moveOrderingPercent.Add(float(bestIndex)
                                   / (float)childrenData.size());
     }
-    m_threadStatistics[*m_thread_id].wastedWork +=
-        work - childrenData[bestIndex].m_work;
+    // A transposed child can have more work than its parent.
+    if (work > childrenData[bestIndex].m_work)
+        m_threadStatistics[*m_thread_id].wastedWork +=
+            work - childrenData[bestIndex].m_work;
 }
 
 void DfpnSolver::UpdateSolvedBestMove(const DfpnBounds& bounds,
@@ -1118,6 +1903,9 @@ void DfpnSolver::UpdateSolvedBestMove(const DfpnBounds& bounds,
     {
         if (m_threads == 1)
             m_winningEvaluation.Add(data.m_evaluationScore);
+        // Switching to a cheaper sibling could invalidate the selected support.
+        if (data.m_hasProof && data.m_bestMove != INVALID_POINT)
+            return;
         std::size_t minWork = DfpnBounds::INFTY;
         for (std::size_t i = 0; i < data.m_children.Size(); ++i)
         {
@@ -1129,6 +1917,41 @@ void DfpnSolver::UpdateSolvedBestMove(const DfpnBounds& bounds,
             }
         }
     }
+}
+
+size_t DfpnSolver::ProbeStrategy(DfpnData& data, size_t budget)
+{
+    const SgHashCode parent = m_state->Hash();
+    const auto found = m_strategies.find(parent);
+    if (found == m_strategies.end() || found->second.size() != 1)
+        return 0;
+    const HexPoint move = found->second.front();
+    if (!m_state->Position().Const().IsCell(move)
+        || !m_state->Position().IsEmpty(move))
+        return 0;
+
+    // A skipped expansion cannot pass the grandparent's fill to this child.
+    m_state->PlayMove(move);
+    m_history->Push(move, parent);
+    size_t work = 0;
+    DfpnData child;
+    TTRead(*m_state, child);
+    if (!child.IsValid())
+    {
+        const DfpnBounds limit(DfpnBounds::MAX_WORK, DfpnBounds::MAX_WORK);
+        work = MID(limit, budget, child);
+    }
+    m_history->Pop();
+    m_state->UndoMove(move);
+
+    // Only an unconditional child loss proves the parent.
+    if (child.m_bounds.IsLosing())
+    {
+        data = WinningParent(*m_state, move, child, m_useProofSets);
+        ++work;
+        ++m_threadStatistics[*m_thread_id].midCalls;
+    }
+    return work;
 }
 
 size_t DfpnSolver::MID(const DfpnBounds& maxBounds,
@@ -1146,7 +1969,12 @@ size_t DfpnSolver::MID(const DfpnBounds& maxBounds,
     BenzeneAssert(maxBounds.delta > 1);
     
     int depth = m_history->Depth();
-    size_t work = CreateData(data, parentData);
+    size_t work = 0;
+    if (m_strategyProbe && !data.IsValid() && workBound > 1
+        && !m_strategies.empty())
+        work = ProbeStrategy(data, std::min(workBound - 1, m_strategyProbe));
+    if (!data.m_bounds.IsSolved())
+        work += CreateData(data, parentData);
     data.m_work += work;
 
     bool claimedWin = data.ClaimedWin();
@@ -1177,6 +2005,7 @@ size_t DfpnSolver::MID(const DfpnBounds& maxBounds,
 
     std::vector<DfpnData> childrenData(data.m_children.Size());
     LookupChildrenTT(childrenData, data.m_children);
+    PruneByProofSets(data, childrenData);
 
     size_t bestIndex = data.m_children.MoveIndex(data.m_bestMove);
     size_t reverserIndex = data.m_children.MoveIndex(data.m_reverser);
@@ -1220,6 +2049,7 @@ size_t DfpnSolver::MID(const DfpnBounds& maxBounds,
 	    data.m_reversibleBounds = data.m_bounds;
 	if (data.m_reversibleBounds.IsWinning())
 	    data.m_bounds = data.m_reversibleBounds;
+        UpdateSolvedProof(data, childrenData);
 	
         if (bounds.IsSolved())
             NotifyListeners(*m_history, data);
@@ -1263,6 +2093,7 @@ size_t DfpnSolver::MID(const DfpnBounds& maxBounds,
         data.m_work += childWork;
         m_history->Pop();
         data.m_children.UndoMove(bestIndex, *m_state);
+        PruneByProofSets(data, childrenData);
 
         if (m_useGuiFx && depth == 0)
             m_guiFx.SetPV();
@@ -1271,7 +2102,7 @@ size_t DfpnSolver::MID(const DfpnBounds& maxBounds,
 			 bestIndex, data.m_work + work);
 	
     } while (!m_thread_path_solved[*m_thread_id].value.load()
-             && !CheckAbort());
+             && !CheckAbort(false));
 
     if (m_useGuiFx && depth == 0)
         m_guiFx.WriteForced();
@@ -1544,6 +2375,8 @@ void DfpnSolver::LookupChildren(size_t depth,
     for (size_t i = 0; i < children.Size(); ++i)
     {
         virtualBounds[i] = children.GetBounds(i,childrenData);
+        if (virtualBounds[i].IsSolved())
+            continue;
         children.PlayMove(i, *m_state);
         m_vtt.Lookup(depth, m_state->Hash(), virtualBounds[i]);
         children.UndoMove(i, *m_state);
@@ -1559,16 +2392,22 @@ void DfpnSolver::TTWrite(const HexState& state, DfpnData& data)
 {
     data.m_bounds.CheckConsistency();
     data.m_reversibleBounds.CheckConsistency();
-    boost::upgrade_lock<boost::shared_mutex> lock(m_tt_mutex);
-    DfpnData prev;
-    bool hit = m_positions->GetHT(state, prev);
-    if (hit && prev.m_bounds.IsSolved())
     {
-        data = prev;
-        return;
+        boost::upgrade_lock<boost::shared_mutex> lock(m_tt_mutex);
+        DfpnData prev;
+        bool hit = m_positions->GetHT(state, prev);
+        if (hit && prev.m_bounds.IsSolved())
+            data = prev;
+        else
+        {
+            boost::upgrade_to_unique_lock<boost::shared_mutex> unique_lock(lock);
+            m_positions->PutHT(state, data);
+        }
     }
-    boost::upgrade_to_unique_lock<boost::shared_mutex> unique_lock(lock);
-    m_positions->PutHT(state, data);
+    // Full supports rarely help elsewhere, except at restricted roots
+    // where even the full board can exclude an independent region.
+    if (data.m_hasProof && (state.Position().GetEmpty() - data.m_proof).any())
+        StoreProofReuse(state, data);
 }
 
 bool DfpnSolver::TTRead(const HexState& state, DfpnData& data)
@@ -1592,9 +2431,15 @@ void DfpnSolver::DBWrite(const HexState& state, DfpnData& data)
 
 bool DfpnSolver::DBRead(const HexState& state, DfpnData& data)
 {
-    if (m_positions->GetDB(state, data))
+    const bool found = m_positions->GetDB(state, data);
+    DfpnData cached;
+    if (TTRead(state, cached) && (!found || data.ReplaceBy(cached)))
+    {
+        data = cached;
+        m_positions->PutDB(state, data);
         return true;
-    return TTRead(state, data);
+    }
+    return found;
 }
 
 //----------------------------------------------------------------------------
@@ -1732,12 +2577,16 @@ void DfpnSolver::TtRestore(DfpnStates& positions)
             is.read(reinterpret_cast<char *>(buf + in), to_read);
             in += to_read;
         }
-        SgHashCode k = *reinterpret_cast<SgHashCode*>(buf + pos);
+        SgHashCode k;
+        std::memcpy(&k, buf + pos, sizeof(k));
         pos += sizeof(k);
         in -= sizeof(k);
         DfpnData d;
         d.Unpack(buf + pos);
-        positions.HashTable()->Store(k, d);
+        DfpnData previous;
+        if (!positions.HashTable()->Lookup(k, &previous)
+            || previous.ReplaceBy(d))
+            positions.HashTable()->Store(k, d);
         pos += d.PackedSize();
         in -= d.PackedSize();
         count++;
@@ -1762,15 +2611,25 @@ size_t DfpnSolver::AddClaimsToTt(SgGameReader& sgreader, HexColor claimedWinner,
     size_t claims = 0;
 
     m_positions = &positions;
+    ClearProofReuse();
+    m_thread_id.reset(new int(0));
     // Initialize boards and history.
     m_workBoard.reset(new HexBoard(board)); // no need to empty
+    m_proofBoard.reset();
     m_state.reset(new HexState(m_workBoard->GetPosition(), ARBITRARY_COLOR));
     m_state->Position().StartNewGame();
+    PreparePatternProofIndex(m_state->Position());
     m_history.reset(new DfpnHistory());
     
     DfpnData parentData;
     for (SgNode* node = sgreader.ReadGame(); node; node = sgreader.ReadGame())
     {
+        HexSgUtil::GameTree tree(node);
+        int size;
+        if (node->GetIntProp(SG_PROP_SIZE, &size) && size != board.Width())
+            throw BenzeneException("SGF size does not match the board");
+        if (!node->LeftMostSon())
+            continue;
         m_state->SetToPlay(HexSgUtil::SgColorToHexColor(
 			          node->LeftMostSon()->NodePlayer()));
         claims += AddNodeToTt(node, claimedWinner, parentData);
@@ -1831,18 +2690,13 @@ size_t DfpnSolver::AddNodeToTt(const SgNode* node, HexColor claimedWinner,
 	{
 	    HexPoint sonMove =
 	      HexSgUtil::SgPointToHexPoint(son->NodeMove(), height);
-	    if (!data.m_children.Exists(sonMove))
+	    if (data.m_children.Exists(sonMove))
 	    {
-	        // The user should make sure this does not happen.
-	        LogWarning() << "The claim " << sonMove
-			     << " was pruned in"
-			     << m_state->Position() << '\n';
-		data.m_children.AddChildBack(sonMove);
+	        data.ClaimWin(true);
+	        data.m_reverser = sonMove;
+	        TTWrite(*m_state, data);
+	        ++claims;
 	    }
-	    data.ClaimWin(true);
-	    data.m_reverser = sonMove;
-	    TTWrite(*m_state, data);
-	    ++claims;
 	}
     }
 

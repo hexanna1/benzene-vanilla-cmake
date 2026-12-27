@@ -29,7 +29,9 @@ HexBoard::HexBoard(int width, int height, const ICEngine& ice,
       m_use_ice(true),
       m_use_decompositions(true),
       m_backup_ice_info(true),
-      m_builder_param(param)
+      m_builder_param(param),
+      m_track_vcs(false),
+      m_vcs_source_valid(false)
 {
     GroupBuilder::Build(m_brd, m_groups);
     for (BWIterator c; c; ++c)
@@ -50,7 +52,9 @@ HexBoard::HexBoard(const HexBoard& other)
       m_use_ice(other.m_use_ice),
       m_use_decompositions(other.m_use_decompositions),
       m_backup_ice_info(other.m_backup_ice_info),
-      m_builder_param(other.m_builder_param)
+      m_builder_param(other.m_builder_param),
+      m_track_vcs(false),
+      m_vcs_source_valid(false)
 {
     m_patterns.CopyState(other.GetPatternState());
     for (BWIterator c; c; ++c)
@@ -84,23 +88,39 @@ HexPoint HexBoard::ComputeInferiorCells(HexColor color_to_move,
 
 void HexBoard::BuildVCs()
 {
+    m_vcs_source_valid = false;
     for (BWIterator c; c; ++c)
         m_cons[*c]->Build(m_builder_param, m_groups, m_patterns);
+    SaveVCSource();
 }
 
 void HexBoard::BuildVCs(const Groups& oldGroups, 
                         bitset_t added[BLACK_AND_WHITE], bool use_changelog)
 {
     BenzeneAssert((added[BLACK] & added[WHITE]).none());
+    m_vcs_source_valid = false;
     for (BWIterator c; c; ++c)
         m_cons[*c]->Build(m_builder_param, oldGroups, m_groups,
-			  m_patterns, added, use_changelog);
+		  m_patterns, added, use_changelog);
+    SaveVCSource();
+}
+
+void HexBoard::SaveVCSource()
+{
+    if (!m_track_vcs)
+        return;
+    m_vcs_source_groups = m_groups;
+    for (BWIterator c; c; ++c)
+        m_vcs_source_stones[*c] = m_brd.GetColor(*c);
+    m_vcs_source_param = m_builder_param;
+    m_vcs_source_valid = true;
 }
 
 void HexBoard::RevertVCs()
 {
     for (BWIterator c; c; ++c)
         m_cons[*c]->Revert();
+    m_vcs_source_valid = false;
 }
 
 /** In non-terminal states, checks for combinatorial decomposition
@@ -148,19 +168,95 @@ void HexBoard::HandleVCDecomposition(HexColor color_to_move)
 HexPoint HexBoard::ComputeAll(HexColor color_to_move, HexPoint last_move,
 			      bool add_fillin, bool only_around_last_move)
 {
+    return ComputeAll(color_to_move, last_move, add_fillin,
+                      only_around_last_move, 0, 0);
+}
+
+HexPoint HexBoard::SetPositionAndComputeAll(const StoneBoard& position,
+                                           HexColor color_to_move,
+                                           HexPoint last_move,
+                                           bool only_around_last_move,
+                                           bool incremental_vcs,
+                                           bool* reused_vcs)
+{
+    BenzeneAssert(position.Const() == m_brd.Const());
+    m_track_vcs = incremental_vcs;
+    if (!m_track_vcs)
+        m_vcs_source_valid = false;
+
+    // Reusing a disabled pattern's conclusions could make the proof circular.
+    const VCBuilderParam& old = m_vcs_source_param;
+    const VCBuilderParam& next = m_builder_param;
+    const bool same_policy = old.and_over_edge == next.and_over_edge
+        && old.use_patterns == next.use_patterns
+        && old.use_local_patterns == next.use_local_patterns
+        && old.use_pattern_semis == next.use_pattern_semis
+        && old.use_free_local_patterns == next.use_free_local_patterns
+        && old.use_non_edge_patterns == next.use_non_edge_patterns
+        && old.disabled_pattern == next.disabled_pattern
+        && old.incremental_builds == next.incremental_builds
+        && old.limit_fulls == next.limit_fulls
+        && old.limit_or == next.limit_or;
+    const Groups* source = m_track_vcs && m_vcs_source_valid
+        && next.incremental_builds && same_policy ? &m_vcs_source_groups : 0;
+
+    if (&position != &m_brd)
+        m_brd.SetPosition(position);
+    return ComputeAll(color_to_move, last_move, false,
+                      only_around_last_move, source, reused_vcs);
+}
+
+HexPoint HexBoard::ComputeAll(HexColor color_to_move, HexPoint last_move,
+                             bool add_fillin, bool only_around_last_move,
+                             const Groups* vc_source, bool* reused_vcs)
+{
     SgTimer timer;
+
+    if (reused_vcs)
+        *reused_vcs = false;
 
     m_patterns.Update();
     GroupBuilder::Build(m_brd, m_groups);
     m_inf.Clear();
 
-    Groups old_groups(m_groups);
+    Groups old_groups;
+    if (add_fillin)
+        old_groups = m_groups;
     HexPoint reverser =
       ComputeInferiorCells(color_to_move, last_move, only_around_last_move);
 
     if (m_use_vcs)
     {
-        BuildVCs();
+        if (vc_source)
+        {
+            bitset_t added[BLACK_AND_WHITE];
+            bitset_t removed[BLACK_AND_WHITE];
+            for (BWIterator c; c; ++c)
+            {
+                const bitset_t& current = m_brd.GetColor(*c);
+                added[*c] = current - m_vcs_source_stones[*c];
+                removed[*c] = m_vcs_source_stones[*c] - current;
+            }
+            m_vcs_source_valid = false;
+            for (BWIterator c; c; ++c)
+            {
+                if (removed[*c].any())
+                {
+                    m_cons[*c]->Build(m_builder_param, m_groups, m_patterns);
+                    continue;
+                }
+                // Vacated hostile cells were already outside the carrier.
+                // New hostile stones may break the connection.
+                m_cons[*c]->Build(m_builder_param, *vc_source, m_groups,
+                                  m_patterns, added, false,
+                                  removed[!*c].any());
+                if (reused_vcs)
+                    *reused_vcs = true;
+            }
+            SaveVCSource();
+        }
+        else
+            BuildVCs();
         HandleVCDecomposition(color_to_move);
     }
     LogFine() << timer.GetTime() << "s to compute all.\n";

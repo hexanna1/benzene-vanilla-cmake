@@ -3,6 +3,7 @@
 //----------------------------------------------------------------------------
 
 #include "ConstBoard.hpp"
+#include "BenzeneException.hpp"
 #include "BoardUtil.hpp"
 #include "BitsetIterator.hpp"
 
@@ -64,21 +65,17 @@ ConstBoard& ConstBoard::Get(int width, int height)
 
 //----------------------------------------------------------------------------
 
-ConstBoard::ConstBoard(int size) 
-    : m_width(size),
-      m_height(size)
+ConstBoard::ConstBoard(int size)
+    : ConstBoard(size, size)
 {
-    BenzeneAssert(1 <= m_width && m_width <= MAX_WIDTH);
-    BenzeneAssert(1 <= m_height && m_height <= MAX_HEIGHT);
-    Init();
 }
 
 ConstBoard::ConstBoard(int width, int height)
     : m_width(width),
       m_height(height)
 {
-    BenzeneAssert(1 <= m_width && m_width <= MAX_WIDTH);
-    BenzeneAssert(1 <= m_height && m_height <= MAX_HEIGHT);
+    if (m_width < 1 || m_width > MAX_WIDTH || m_height < 1 || m_height > MAX_HEIGHT)
+        throw BenzeneException("Board exceeds configured capacity");
     Init();
 }
 
